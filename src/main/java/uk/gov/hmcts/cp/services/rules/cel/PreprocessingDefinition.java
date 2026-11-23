@@ -63,5 +63,10 @@ public record PreprocessingDefinition(
         List<String> ccscShortCodes,
 
         // PreReleaseBailConditionPreprocessor: pre-release bail condition child short codes
-        List<String> preReleaseBailConditionShortCodes) {
+        List<String> preReleaseBailConditionShortCodes,
+
+        // Electronic-monitoring-specific fields (used by ElectronicMonitoringPreprocessor)
+        List<String> continuingEmPromptRefs,
+        List<String> endingEmShortCodes,
+        List<String> exemptMainResultShortCodes) {
 }

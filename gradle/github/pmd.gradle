@@ -12,6 +12,11 @@ pmd {
 tasks.named("pmdTest").configure {
   ruleSetFiles = files(".github/pmd-test-ruleset.xml")
 }
+afterEvaluate {
+  tasks.named("pmdApiTest").configure {
+    ruleSetFiles = files(".github/pmd-test-ruleset.xml")
+  }
+}
 
 tasks.matching { it.name == 'pmdApiTest' }.configureEach {
   ruleSetFiles = files(".github/pmd-test-ruleset.xml")
