@@ -8,14 +8,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
-- **DR-BAIL-016** — Pre-release bail condition warning: raises a WARNING when a conditional bail
-  result (`RC`, `RCBV`, `BAILREVC`, `REMCB`, `REMCBY`, `RCCCB`, or Crown Court `CCIC` / `CCSC`)
-  is recorded alongside a bail condition typically used as a pre-release condition (`PASS1`–`PASS8`,
-  `PORSC`, `PORS`) for a defendant currently in custody, local-authority care, or youth detention.
-  Message varies by adult / youth / unknown age and by `CCIC` / `CCSC`, pointing at the correct
-  "with bail direction" result (`RIB`, `RILAB`, `CCIIB`, `CCSIB`). Advisory only, priority 17000,
-  new `PreReleaseBailPreprocessor` (qualifier `pre-release-bail-warning`), seeded enabled by
-  `V1.018__insert_dr_bail_016.sql` (CRA-362).
 - **DR-BAIL-015** — Pre-release bail conditions on a conditional bail result: raises an ERROR when
   a conditional bail parent result (`RC`, `RCBV`, `BAILREVC`, `REMCB`, `REMCBY`, `RCCCB`, `CCIC`,
   `CCSC`) has one or more pre-release bail condition child results (`PREBC`, `PRBCO`, `PRBCP1`–`PRBCP8`,

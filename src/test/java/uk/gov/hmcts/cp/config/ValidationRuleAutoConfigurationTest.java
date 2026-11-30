@@ -29,7 +29,6 @@ import uk.gov.hmcts.cp.services.rules.cel.NoConvictionPreprocessor;
 import uk.gov.hmcts.cp.services.rules.cel.NonEndorsableOffencePreprocessor;
 import uk.gov.hmcts.cp.services.rules.cel.NonImprisonableOffencePreprocessor;
 import uk.gov.hmcts.cp.services.rules.cel.PreReleaseBailConditionPreprocessor;
-import uk.gov.hmcts.cp.services.rules.cel.PreReleaseBailPreprocessor;
 import uk.gov.hmcts.cp.services.rules.cel.PreprocessorRegistry;
 import uk.gov.hmcts.cp.services.rules.cel.RestrainingOrderMultiplePersonsPreprocessor;
 import uk.gov.hmcts.cp.services.rules.cel.SexualOffenceNotificationPreprocessor;
@@ -56,10 +55,9 @@ class ValidationRuleAutoConfigurationTest {
             "DR-END-012",
             "DR-DISQ-013",
             "DR-END-014",
-            "DR-BAIL-015",
-            "DR-BAIL-016"
+            "DR-BAIL-015"
     );
-    private static final int RULE_COUNT = 17;
+    private static final int RULE_COUNT = 16;
 
     private final ValidationRuleAutoConfiguration config = new ValidationRuleAutoConfiguration();
 
@@ -81,8 +79,7 @@ class ValidationRuleAutoConfigurationTest {
             new NonEndorsableOffencePreprocessor(mock(ReferencedataOffenceClient.class)),
             new EndorsableOffencePreprocessor(mock(ReferencedataOffenceClient.class)),
             new DrugDrivingCourseReductionPreprocessor(),
-            new PreReleaseBailConditionPreprocessor(),
-            new PreReleaseBailPreprocessor()));
+            new PreReleaseBailConditionPreprocessor()));
 
     private final ValidationIssueRecorder issueRecorder =
             new ValidationIssueRecorder(new SimpleMeterRegistry());
@@ -160,8 +157,7 @@ class ValidationRuleAutoConfigurationTest {
                         tuple("DR-END-012",    13_000),
                         tuple("DR-DISQ-013",   14_000),
                         tuple("DR-END-014",    15_000),
-                        tuple("DR-BAIL-015",   16_000),
-                        tuple("DR-BAIL-016",   17_000));
+                        tuple("DR-BAIL-015",   16_000));
 
         assertThat(rules)
                 .extracting(ValidationRule::getPriority)
