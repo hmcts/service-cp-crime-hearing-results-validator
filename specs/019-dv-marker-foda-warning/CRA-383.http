@@ -1,0 +1,2035 @@
+@baseUrl = http://localhost:4550
+@validateUrl = {{baseUrl}}/api/validation/validate
+@userId = test-user
+
+# DR-DV-018 — Domestic Violence case marker without FODA warning (CRA-383)
+# DEFENDANT-level WARNING per defendant per case when ALL are true:
+#   1. the case carries case marker code DV (OffenceDto.caseMarkers, matched case-insensitively)
+#   2. every offence for the defendant on that case has a category F result
+#   3. at least one of those F results is NOT excluded:
+#      WDRN WDRNOFF DISM DINE DINI DISCH DISC CTROF IREMFILE ERR ERRF DHD ONI DCS
+#      DCCFSA DCCFSTA CQUASH IQUASH RESTRAO STAYP RBBH SOCOR PDW RBBO
+#   4. FODA (Finding of Domestic Abuse) is not entered on any of those offences
+# Message: This case has a Domestic Violence case marker. Before sharing, check whether
+#          'Finding of Domestic Abuse (FODA)' should be added to the results.
+# Fixtures use FO (fine) and isConvicted=true so no other rule fires (except AC9/AC9b, deliberately;
+# AC2-all/AC4-all may co-trigger other rules for some excluded codes — only DR-DV-018 is asserted).
+# Requires api-cp-crime-hearing-results-validator with OffenceDto.caseMarkers (26.35-cra-383+).
+
+# ─────────────────────────────────────────────────────────────────────────────
+# US1 — Warning when a DV case is finally resulted without FODA (AC1, AC2, AC8)
+# ─────────────────────────────────────────────────────────────────────────────
+
+### AC1 — DV case, single offence FO (final, substantive), no FODA → 1 DR-DV-018 DEFENDANT warning for def-1, isValid=true
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac1",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+
+### AC2 — DV case, WDRN (excluded) + FO (substantive), no FODA → 1 DR-DV-018 warning
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac2",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-WDRN",
+      "shortCode": "WDRN",
+      "category": "F",
+      "label": "WDRN",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-2"
+    }
+  ]
+}
+
+
+### AC2-all — all 25 excluded codes (one per offence off-1..off-25, DNULL added in Jira v2) + FO on off-26, no FODA → 1 DR-DV-018 warning for def-1
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac2-all",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-3",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 3,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-4",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 4,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-5",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 5,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-6",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 6,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-7",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 7,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-8",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 8,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-9",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 9,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-10",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 10,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-11",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 11,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-12",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 12,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-13",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 13,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-14",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 14,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-15",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 15,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-16",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 16,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-17",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 17,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-18",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 18,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-19",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 19,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-20",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 20,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-21",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 21,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-22",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 22,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-23",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 23,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-24",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 24,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-25",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 25,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-26",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 26,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-WDRN",
+      "shortCode": "WDRN",
+      "category": "F",
+      "label": "WDRN",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-WDRNOFF",
+      "shortCode": "WDRNOFF",
+      "category": "F",
+      "label": "WDRNOFF",
+      "defendantId": "def-1",
+      "offenceId": "off-2"
+    },
+    {
+      "resultLineId": "rl-off-3-DISM",
+      "shortCode": "DISM",
+      "category": "F",
+      "label": "DISM",
+      "defendantId": "def-1",
+      "offenceId": "off-3"
+    },
+    {
+      "resultLineId": "rl-off-4-DINE",
+      "shortCode": "DINE",
+      "category": "F",
+      "label": "DINE",
+      "defendantId": "def-1",
+      "offenceId": "off-4"
+    },
+    {
+      "resultLineId": "rl-off-5-DINI",
+      "shortCode": "DINI",
+      "category": "F",
+      "label": "DINI",
+      "defendantId": "def-1",
+      "offenceId": "off-5"
+    },
+    {
+      "resultLineId": "rl-off-6-DISCH",
+      "shortCode": "DISCH",
+      "category": "F",
+      "label": "DISCH",
+      "defendantId": "def-1",
+      "offenceId": "off-6"
+    },
+    {
+      "resultLineId": "rl-off-7-DISC",
+      "shortCode": "DISC",
+      "category": "F",
+      "label": "DISC",
+      "defendantId": "def-1",
+      "offenceId": "off-7"
+    },
+    {
+      "resultLineId": "rl-off-8-CTROF",
+      "shortCode": "CTROF",
+      "category": "F",
+      "label": "CTROF",
+      "defendantId": "def-1",
+      "offenceId": "off-8"
+    },
+    {
+      "resultLineId": "rl-off-9-IREMFILE",
+      "shortCode": "IREMFILE",
+      "category": "F",
+      "label": "IREMFILE",
+      "defendantId": "def-1",
+      "offenceId": "off-9"
+    },
+    {
+      "resultLineId": "rl-off-10-ERR",
+      "shortCode": "ERR",
+      "category": "F",
+      "label": "ERR",
+      "defendantId": "def-1",
+      "offenceId": "off-10"
+    },
+    {
+      "resultLineId": "rl-off-11-ERRF",
+      "shortCode": "ERRF",
+      "category": "F",
+      "label": "ERRF",
+      "defendantId": "def-1",
+      "offenceId": "off-11"
+    },
+    {
+      "resultLineId": "rl-off-12-DHD",
+      "shortCode": "DHD",
+      "category": "F",
+      "label": "DHD",
+      "defendantId": "def-1",
+      "offenceId": "off-12"
+    },
+    {
+      "resultLineId": "rl-off-13-ONI",
+      "shortCode": "ONI",
+      "category": "F",
+      "label": "ONI",
+      "defendantId": "def-1",
+      "offenceId": "off-13"
+    },
+    {
+      "resultLineId": "rl-off-14-DCS",
+      "shortCode": "DCS",
+      "category": "F",
+      "label": "DCS",
+      "defendantId": "def-1",
+      "offenceId": "off-14"
+    },
+    {
+      "resultLineId": "rl-off-15-DCCFSA",
+      "shortCode": "DCCFSA",
+      "category": "F",
+      "label": "DCCFSA",
+      "defendantId": "def-1",
+      "offenceId": "off-15"
+    },
+    {
+      "resultLineId": "rl-off-16-DCCFSTA",
+      "shortCode": "DCCFSTA",
+      "category": "F",
+      "label": "DCCFSTA",
+      "defendantId": "def-1",
+      "offenceId": "off-16"
+    },
+    {
+      "resultLineId": "rl-off-17-CQUASH",
+      "shortCode": "CQUASH",
+      "category": "F",
+      "label": "CQUASH",
+      "defendantId": "def-1",
+      "offenceId": "off-17"
+    },
+    {
+      "resultLineId": "rl-off-18-IQUASH",
+      "shortCode": "IQUASH",
+      "category": "F",
+      "label": "IQUASH",
+      "defendantId": "def-1",
+      "offenceId": "off-18"
+    },
+    {
+      "resultLineId": "rl-off-19-RESTRAO",
+      "shortCode": "RESTRAO",
+      "category": "F",
+      "label": "RESTRAO",
+      "defendantId": "def-1",
+      "offenceId": "off-19"
+    },
+    {
+      "resultLineId": "rl-off-20-STAYP",
+      "shortCode": "STAYP",
+      "category": "F",
+      "label": "STAYP",
+      "defendantId": "def-1",
+      "offenceId": "off-20"
+    },
+    {
+      "resultLineId": "rl-off-21-RBBH",
+      "shortCode": "RBBH",
+      "category": "F",
+      "label": "RBBH",
+      "defendantId": "def-1",
+      "offenceId": "off-21"
+    },
+    {
+      "resultLineId": "rl-off-22-SOCOR",
+      "shortCode": "SOCOR",
+      "category": "F",
+      "label": "SOCOR",
+      "defendantId": "def-1",
+      "offenceId": "off-22"
+    },
+    {
+      "resultLineId": "rl-off-23-PDW",
+      "shortCode": "PDW",
+      "category": "F",
+      "label": "PDW",
+      "defendantId": "def-1",
+      "offenceId": "off-23"
+    },
+    {
+      "resultLineId": "rl-off-24-RBBO",
+      "shortCode": "RBBO",
+      "category": "F",
+      "label": "RBBO",
+      "defendantId": "def-1",
+      "offenceId": "off-24"
+    },
+    {
+      "resultLineId": "rl-off-25-DNULL",
+      "shortCode": "DNULL",
+      "category": "F",
+      "label": "DNULL",
+      "defendantId": "def-1",
+      "offenceId": "off-25"
+    },
+    {
+      "resultLineId": "rl-off-26-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-26"
+    }
+  ]
+}
+
+
+### AC8a — same as AC1 → warning only, isValid=true, errors empty (does not block sharing)
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac8",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+
+### AC8b — AC1 amended by adding FODA, re-validated → DR-DV-018 warning removed
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac8",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-1-FODA",
+      "shortCode": "FODA",
+      "category": "A",
+      "label": "FODA",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# US2 — Suppression (AC3–AC6)
+# ─────────────────────────────────────────────────────────────────────────────
+
+### AC3a — second offence has interim result RI (category I) only → no DR-DV-018
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac3a",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-RI",
+      "shortCode": "RI",
+      "category": "I",
+      "label": "RI",
+      "defendantId": "def-1",
+      "offenceId": "off-2"
+    }
+  ]
+}
+
+
+### AC3b — second offence has no result → no DR-DV-018
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac3b",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+
+### AC4 — every final result excluded (WDRN, DISM) → no DR-DV-018
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac4",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-WDRN",
+      "shortCode": "WDRN",
+      "category": "F",
+      "label": "WDRN",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-DISM",
+      "shortCode": "DISM",
+      "category": "F",
+      "label": "DISM",
+      "defendantId": "def-1",
+      "offenceId": "off-2"
+    }
+  ]
+}
+
+
+### AC4-all — all 25 excluded codes, one per offence (off-1..off-25, DNULL added in Jira v2), nothing substantive → no DR-DV-018
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac4-all",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-3",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 3,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-4",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 4,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-5",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 5,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-6",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 6,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-7",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 7,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-8",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 8,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-9",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 9,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-10",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 10,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-11",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 11,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-12",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 12,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-13",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 13,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-14",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 14,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-15",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 15,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-16",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 16,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-17",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 17,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-18",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 18,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-19",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 19,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-20",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 20,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-21",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 21,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-22",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 22,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-23",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 23,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-24",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 24,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-25",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 25,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-WDRN",
+      "shortCode": "WDRN",
+      "category": "F",
+      "label": "WDRN",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-WDRNOFF",
+      "shortCode": "WDRNOFF",
+      "category": "F",
+      "label": "WDRNOFF",
+      "defendantId": "def-1",
+      "offenceId": "off-2"
+    },
+    {
+      "resultLineId": "rl-off-3-DISM",
+      "shortCode": "DISM",
+      "category": "F",
+      "label": "DISM",
+      "defendantId": "def-1",
+      "offenceId": "off-3"
+    },
+    {
+      "resultLineId": "rl-off-4-DINE",
+      "shortCode": "DINE",
+      "category": "F",
+      "label": "DINE",
+      "defendantId": "def-1",
+      "offenceId": "off-4"
+    },
+    {
+      "resultLineId": "rl-off-5-DINI",
+      "shortCode": "DINI",
+      "category": "F",
+      "label": "DINI",
+      "defendantId": "def-1",
+      "offenceId": "off-5"
+    },
+    {
+      "resultLineId": "rl-off-6-DISCH",
+      "shortCode": "DISCH",
+      "category": "F",
+      "label": "DISCH",
+      "defendantId": "def-1",
+      "offenceId": "off-6"
+    },
+    {
+      "resultLineId": "rl-off-7-DISC",
+      "shortCode": "DISC",
+      "category": "F",
+      "label": "DISC",
+      "defendantId": "def-1",
+      "offenceId": "off-7"
+    },
+    {
+      "resultLineId": "rl-off-8-CTROF",
+      "shortCode": "CTROF",
+      "category": "F",
+      "label": "CTROF",
+      "defendantId": "def-1",
+      "offenceId": "off-8"
+    },
+    {
+      "resultLineId": "rl-off-9-IREMFILE",
+      "shortCode": "IREMFILE",
+      "category": "F",
+      "label": "IREMFILE",
+      "defendantId": "def-1",
+      "offenceId": "off-9"
+    },
+    {
+      "resultLineId": "rl-off-10-ERR",
+      "shortCode": "ERR",
+      "category": "F",
+      "label": "ERR",
+      "defendantId": "def-1",
+      "offenceId": "off-10"
+    },
+    {
+      "resultLineId": "rl-off-11-ERRF",
+      "shortCode": "ERRF",
+      "category": "F",
+      "label": "ERRF",
+      "defendantId": "def-1",
+      "offenceId": "off-11"
+    },
+    {
+      "resultLineId": "rl-off-12-DHD",
+      "shortCode": "DHD",
+      "category": "F",
+      "label": "DHD",
+      "defendantId": "def-1",
+      "offenceId": "off-12"
+    },
+    {
+      "resultLineId": "rl-off-13-ONI",
+      "shortCode": "ONI",
+      "category": "F",
+      "label": "ONI",
+      "defendantId": "def-1",
+      "offenceId": "off-13"
+    },
+    {
+      "resultLineId": "rl-off-14-DCS",
+      "shortCode": "DCS",
+      "category": "F",
+      "label": "DCS",
+      "defendantId": "def-1",
+      "offenceId": "off-14"
+    },
+    {
+      "resultLineId": "rl-off-15-DCCFSA",
+      "shortCode": "DCCFSA",
+      "category": "F",
+      "label": "DCCFSA",
+      "defendantId": "def-1",
+      "offenceId": "off-15"
+    },
+    {
+      "resultLineId": "rl-off-16-DCCFSTA",
+      "shortCode": "DCCFSTA",
+      "category": "F",
+      "label": "DCCFSTA",
+      "defendantId": "def-1",
+      "offenceId": "off-16"
+    },
+    {
+      "resultLineId": "rl-off-17-CQUASH",
+      "shortCode": "CQUASH",
+      "category": "F",
+      "label": "CQUASH",
+      "defendantId": "def-1",
+      "offenceId": "off-17"
+    },
+    {
+      "resultLineId": "rl-off-18-IQUASH",
+      "shortCode": "IQUASH",
+      "category": "F",
+      "label": "IQUASH",
+      "defendantId": "def-1",
+      "offenceId": "off-18"
+    },
+    {
+      "resultLineId": "rl-off-19-RESTRAO",
+      "shortCode": "RESTRAO",
+      "category": "F",
+      "label": "RESTRAO",
+      "defendantId": "def-1",
+      "offenceId": "off-19"
+    },
+    {
+      "resultLineId": "rl-off-20-STAYP",
+      "shortCode": "STAYP",
+      "category": "F",
+      "label": "STAYP",
+      "defendantId": "def-1",
+      "offenceId": "off-20"
+    },
+    {
+      "resultLineId": "rl-off-21-RBBH",
+      "shortCode": "RBBH",
+      "category": "F",
+      "label": "RBBH",
+      "defendantId": "def-1",
+      "offenceId": "off-21"
+    },
+    {
+      "resultLineId": "rl-off-22-SOCOR",
+      "shortCode": "SOCOR",
+      "category": "F",
+      "label": "SOCOR",
+      "defendantId": "def-1",
+      "offenceId": "off-22"
+    },
+    {
+      "resultLineId": "rl-off-23-PDW",
+      "shortCode": "PDW",
+      "category": "F",
+      "label": "PDW",
+      "defendantId": "def-1",
+      "offenceId": "off-23"
+    },
+    {
+      "resultLineId": "rl-off-24-RBBO",
+      "shortCode": "RBBO",
+      "category": "F",
+      "label": "RBBO",
+      "defendantId": "def-1",
+      "offenceId": "off-24"
+    },
+    {
+      "resultLineId": "rl-off-25-DNULL",
+      "shortCode": "DNULL",
+      "category": "F",
+      "label": "DNULL",
+      "defendantId": "def-1",
+      "offenceId": "off-25"
+    }
+  ]
+}
+
+
+### AC5 — FODA entered on one offence → no DR-DV-018
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac5",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-2"
+    },
+    {
+      "resultLineId": "rl-off-2-FODA",
+      "shortCode": "FODA",
+      "category": "A",
+      "label": "FODA",
+      "defendantId": "def-1",
+      "offenceId": "off-2"
+    }
+  ]
+}
+
+
+### AC6a — no case markers → no DR-DV-018
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac6a",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": null
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+
+### AC6b — other case marker only (VW) → no DR-DV-018
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac6b",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "VW"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# US3 — Evaluated per defendant and per case (AC7)
+# ─────────────────────────────────────────────────────────────────────────────
+
+### AC7a — def-1a (case 1, FO) warns; def-1b (same person, case 2, FO + FODA) no; def-2 (case 1, RI interim) no → 1 warning for def-1a
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac7a",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1a",
+      "firstName": "Alex",
+      "lastName": "Smith",
+      "masterDefendantId": "master-1"
+    },
+    {
+      "defendantId": "def-1b",
+      "firstName": "Alex",
+      "lastName": "Smith",
+      "masterDefendantId": "master-1"
+    },
+    {
+      "defendantId": "def-2",
+      "firstName": "Sam",
+      "lastName": "Jones"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1a",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1b",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN2222222",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-3",
+      "defendantId": "def-2",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1a",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1b",
+      "offenceId": "off-2"
+    },
+    {
+      "resultLineId": "rl-off-2-FODA",
+      "shortCode": "FODA",
+      "category": "A",
+      "label": "FODA",
+      "defendantId": "def-1b",
+      "offenceId": "off-2"
+    },
+    {
+      "resultLineId": "rl-off-3-RI",
+      "shortCode": "RI",
+      "category": "I",
+      "label": "RI",
+      "defendantId": "def-2",
+      "offenceId": "off-3"
+    }
+  ]
+}
+
+
+### AC7b — same person on DV case 1 (def-1a) and unmarked case 3 (def-1c), both FO → 1 warning for def-1a only
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac7b",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1a",
+      "firstName": "Alex",
+      "lastName": "Smith",
+      "masterDefendantId": "master-1"
+    },
+    {
+      "defendantId": "def-1c",
+      "firstName": "Alex",
+      "lastName": "Smith",
+      "masterDefendantId": "master-1"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1a",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1c",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN3333333",
+      "isConvicted": true,
+      "caseMarkers": null
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1a",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1c",
+      "offenceId": "off-2"
+    }
+  ]
+}
+
+
+### AC7c — same person on two DV cases (def-1a case 1, def-1b case 2), both FO, no FODA → 2 warnings, one per case (def-1a, def-1b)
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac7c",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1a",
+      "firstName": "Alex",
+      "lastName": "Smith",
+      "masterDefendantId": "master-1"
+    },
+    {
+      "defendantId": "def-1b",
+      "firstName": "Alex",
+      "lastName": "Smith",
+      "masterDefendantId": "master-1"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1a",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1b",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN2222222",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1a",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1b",
+      "offenceId": "off-2"
+    }
+  ]
+}
+
+
+### AC7d — co-defendant def-2 carries DV on "32DN1111111"; def-1's offence URN is " 32dn1111111 " (same case, different formatting), FO → 1 warning for def-1
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac7d",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    },
+    {
+      "defendantId": "def-2",
+      "firstName": "Sam",
+      "lastName": "Jones"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": " 32dn1111111 ",
+      "isConvicted": true
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-2",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-RI",
+      "shortCode": "RI",
+      "category": "I",
+      "label": "RI",
+      "defendantId": "def-2",
+      "offenceId": "off-2"
+    }
+  ]
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
+# US4 — Shown alongside other warnings (AC9)
+# ─────────────────────────────────────────────────────────────────────────────
+
+### AC9 — AC1 with isConvicted=false → DR-DV-018 (DEFENDANT, def-1) AND DR-CONV-006 (OFFENCE, off-1), both returned
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac9",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": false,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+
+### AC9b — CROWN, bailStatus B, FO, no URGENT → DR-DV-018 (DEFENDANT, def-1) AND DR-URG-008 (DEFENDANT, def-1), both returned
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac9b",
+  "hearingDay": "2026-11-24",
+  "courtType": "CROWN",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ],
+      "bailStatus": "B"
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Rule metadata
+# ─────────────────────────────────────────────────────────────────────────────
+
+### DR-DV-018 detail → severity=WARNING, priority=19000, enabled=true
+GET {{baseUrl}}/api/validation/rules/DR-DV-018
+CJSCPPUID: {{userId}}
