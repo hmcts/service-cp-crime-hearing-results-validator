@@ -51,6 +51,13 @@ class PreprocessorHelperTest {
         }
 
         @Test
+        void upperSet_padded_values_should_be_trimmed() {
+            Set<String> result = PreprocessorHelper.upperSet(List.of(" dv", "FODA ", " imp "));
+
+            assertThat(result).containsExactlyInAnyOrder("DV", "FODA", "IMP");
+        }
+
+        @Test
         void upperSet_result_is_unmodifiable() {
             Set<String> result = PreprocessorHelper.upperSet(List.of("YRC1"));
 

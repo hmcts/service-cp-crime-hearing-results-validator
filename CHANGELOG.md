@@ -8,6 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
+- **DR-DV-018** — Domestic Violence case marker without FODA warning: raises a DEFENDANT-level
+  WARNING (priority 19000), per defendant per case, when the case carries the Domestic Violence
+  case marker (`OffenceDto.caseMarkers` code `DV`), every offence for the defendant on that case
+  has a final (category `F`) result, at least one of those results is not one of the 25 excluded
+  non-substantive results (`WDRN`, `DISM`, `ERR`, `STAYP`, `DNULL`, …), and `FODA` (Finding of
+  Domestic Abuse) has not been entered on any of those offences. Advisory only — does not block sharing.
+  One person on two cases (separate per-case defendant ids) is evaluated per case; case URNs are
+  compared trimmed and case-insensitively, and offences without a `caseUrn` / `defendantId` are
+  skipped. Marker codes,
+  excluded results and the suppressing FODA code are YAML-configurable. Requires
+  `api-cp-crime-hearing-results-validator` with the new optional `OffenceDto.caseMarkers` field;
+  seeded by `V1.020__insert_dr_dv_018.sql` (CRA-383).
 - **DR-BAIL-015** — Pre-release bail conditions on a conditional bail result: raises an ERROR when
   a conditional bail parent result (`RC`, `RCBV`, `BAILREVC`, `REMCB`, `REMCBY`, `RCCCB`, `CCIC`,
   `CCSC`) has one or more pre-release bail condition child results (`PREBC`, `PRBCO`, `PRBCP1`–`PRBCP8`,
@@ -49,6 +61,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- `README.md`: Current Rules now states the shipped rule / registered preprocessor count (17 / 17) and
+  the stale "Fourteen preprocessors" note is corrected; `CLAUDE.md` and `.claude/rules/design_rules.md`
+  list `DomesticViolenceFodaPreprocessor` (CRA-383).
 - Renumbered validation rule IDs into a single global sequence ordered by priority:
   `DR-SENT-002` → `DR-SENT-001` (1000), `DR-DISQ-001` → `DR-DISQ-002` (2000),
   `DR-CTL-001` → `DR-CTL-003` (3000), `DR-YRO-001` → `DR-YRO-004` (4000), and the new

@@ -50,11 +50,11 @@ public final class PreprocessorHelper {
     private PreprocessorHelper() {
     }
 
-    /** Upper-cases a short-code list into an immutable set; null-safe (null becomes empty). */
+    /** Trims and upper-cases a short-code list into an immutable set; null-safe (null becomes empty). */
     public static Set<String> upperSet(final List<String> values) {
         final List<String> source = values == null ? List.of() : values;
         return source.stream()
-            .map(s -> s.toUpperCase(Locale.ROOT))
+            .map(s -> s.trim().toUpperCase(Locale.ROOT))
             .collect(Collectors.toUnmodifiableSet());
     }
 

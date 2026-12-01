@@ -43,9 +43,10 @@ class ValidationControllerIntegrationTest extends IntegrationTestBase {
             "DR-END-012",
             "DR-DISQ-013",
             "DR-END-014",
-            "DR-BAIL-015"
+            "DR-BAIL-015",
+            "DR-DV-018"
     );
-    private static final int RULE_COUNT = 16;
+    private static final int RULE_COUNT = 17;
 
     private static final String EMPTY_ARRAYS_REQUEST = """
             {

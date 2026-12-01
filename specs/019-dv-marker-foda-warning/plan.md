@@ -1,0 +1,210 @@
+# Implementation Plan: DR-DV-018 Domestic Violence Case Marker Without FODA – Warning
+
+**Branch**: `dev/CRA-383` | **Date**: 2026-11-24 (refreshed 2026-12-01 for Jira v2) | **Spec**: [spec.md](spec.md)
+**Input**: Feature specification from `specs/019-dv-marker-foda-warning/spec.md`
+
+## Summary
+
+Add validation rule `DR-DV-018` (priority `19000`) that raises a **DEFENDANT-level WARNING** for every
+defendant–case combination where the case carries the Domestic Violence case marker, every offence for
+that defendant on that case has a final (category `F`) result, at least one of those final results is
+substantive (not in the 25-code excluded list — Jira v2 added `DNULL`), and no `FODA` result is present on any of those offences.
+
+**Technical approach**: a new `DomesticViolenceFodaPreprocessor` (qualifier `dv-marker-foda-missing`)
+groups offences by `(OffenceDto.defendantId, OffenceDto.caseUrn)` and emits one
+`DomesticViolenceFodaContext` per group with five counts. A single CEL condition compares the counts.
+Two new list fields are added to `PreprocessingDefinition` (`caseMarkerCodes`, `suppressingShortCodes`);
+the existing `excludedFinalShortCodes` is reused. Plus YAML rule, Flyway seed `V1.020`, tests at
+unit / IT / live-API level, `CRA-383.http`, README and CHANGELOG.
+
+**Upstream dependency**: the request contract has no case markers today. `api-cp-crime-hearing-results-validator`
+gains an optional `caseMarkers: string[]` on `OffenceDto` (see [contracts/offence-dto-case-markers.md](contracts/offence-dto-case-markers.md));
+released as `27.02.CRA-383` and pinned as `api-hearing-results-validator` in `gradle/libs.versions.toml`.
+
+## Technical Context
+
+**Language/Version**: Java 25
+**Primary Dependencies**: Spring Boot 4, `org.projectnessie.cel`, Lombok, Flyway, `api-cp-crime-hearing-results-validator` (DTOs)
+**Storage**: PostgreSQL 15.3 — one new `validation_rule` row via `V1.020__insert_dr_dv_018.sql`
+**Testing**: JUnit 5 + Mockito + AssertJ (unit); TestContainers + MockMvc via `IntegrationTestBase` (IT); RestTemplate live tests via `gradle api` (API)
+**Target Platform**: Linux container on AKS
+**Project Type**: Web service (Spring Boot REST, YAML/CEL rule engine)
+**Performance Goals**: One O(offences + resultLines) pass; no external calls
+**Constraints**: `gradle build` green — Checkstyle (Google, `maxWarnings=0`), PMD (`ignoreFailures=false`); TDD enforced by `qa` agent
+**Scale/Scope**: Adds the 15th rule / 15th preprocessor; no throughput change
+
+## Constitution Check
+
+*GATE: Must pass before Phase 0 research. Re-checked after Phase 1 design.*
+
+| Principle | Status | Notes |
+|-----------|--------|-------|
+| I. YAML/CEL Rule-First | PASS | `DR-DV-018.yaml` holds marker codes, excluded list, FODA code, condition, severity, wording. A new preprocessor is needed (no existing type groups by case or reads case markers); once added, code lists are YAML-only changes. DTO change made upstream, as Principle I requires. |
+| II. Constructor Injection & Immutable DTOs | PASS | Stateless `@Component`, no injected deps. Context is a record. |
+| III. Layered Architecture & Data-Driven Dispatch | PASS | Registered by qualifier `dv-marker-foda-missing` through `PreprocessorRegistry`; `CelValidationRule` untouched. CEL stays a count comparison. |
+| IV. Spec-Driven Build Loop | PASS | Spec → Plan → Tasks → Implement; `code-reviewer`, `qa`, `spec-validator` gate implementation. |
+| V. HMCTS Standards | PASS | Gradle, Spring Boot 4, Java 25, `uk.gov.hmcts.cp`. No PII logged (defendant names never logged). |
+| VI. Severity Ceiling, Never Promote | PASS | YAML `WARNING` is the maximum; seed row `severity='WARNING'`. |
+| VII. SLF4J only | PASS | No `System.out` in prod or tests. |
+| VIII. TDD | PASS (gate for tasks) | Each test class authored and seen failing before its production class. |
+
+**Complexity Tracking**: no violations.
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/019-dv-marker-foda-warning/
+├── plan.md                 ← this file
+├── spec.md
+├── research.md
+├── data-model.md
+├── quickstart.md
+├── CRA-383.http            ← created during implementation (local manual tests, every AC)
+├── contracts/
+│   ├── offence-dto-case-markers.md
+│   └── dr-dv-018-response.md
+├── checklists/requirements.md
+└── tasks.md                ← /speckit-tasks
+```
+
+### Source Code Changes
+
+```text
+# Upstream (separate repo: api-cp-crime-hearing-results-validator, branch dev/CRA-383)
+src/main/resources/openapi/openapi-spec.yml                    [MODIFIED — OffenceDto.caseMarkers]
+
+# This repo
+gradle/libs.versions.toml                                      [MODIFIED — bump api-hearing-results-validator]
+
+src/main/resources/rules/DR-DV-018.yaml                        [NEW]
+src/main/resources/db/migration/V1.020__insert_dr_dv_018.sql   [NEW]
+
+src/main/java/uk/gov/hmcts/cp/services/rules/cel/
+├── PreprocessingDefinition.java                               [MODIFIED — caseMarkerCodes, suppressingShortCodes]
+├── DomesticViolenceFodaContext.java                           [NEW]
+└── DomesticViolenceFodaPreprocessor.java                      [NEW]
+
+src/test/java/uk/gov/hmcts/cp/services/rules/cel/
+├── DomesticViolenceFodaPreprocessorTest.java                  [NEW — AC1–AC7 grouping/counting]
+├── DomesticViolenceFodaContextTest.java                       [NEW — CEL map, sets, unknown-set errors]
+└── DomesticViolenceFodaRuleYamlTest.java                      [NEW — loads YAML, evaluates CEL per AC, exact wording]
+
+src/test/java/uk/gov/hmcts/cp/config/ValidationRuleAutoConfigurationTest.java   [MODIFIED — preprocessor list, rule ids, 19_000]
+src/test/java/uk/gov/hmcts/cp/integration/
+├── DomesticViolenceFodaRuleIT.java                            [NEW — AC1–AC9 over MockMvc]
+├── ValidationRulesControllerIntegrationTest.java              [MODIFIED — rule id list]
+├── CrossRuleRegressionIntegrationTest.java                    [MODIFIED — rule id list]
+└── ValidationControllerIntegrationTest.java                   [MODIFIED — rule id list]
+
+src/apiTest/java/uk/gov/hmcts/cp/http/
+├── DomesticViolenceFodaApiHttpLiveTest.java                   [NEW — AC1–AC9 over live HTTP]
+└── ValidationRulesApiHttpLiveTest.java                        [MODIFIED — rule id list]
+
+README.md                                                      [MODIFIED — Current Rules row]
+CHANGELOG.md                                                   [MODIFIED — Unreleased/Added entry]
+CLAUDE.md                                                      [MODIFIED — current-plan pointer]
+```
+
+**Structure Decision**: single Spring Boot project; additions only, no new packages.
+
+## Phase 0: Research — Resolved
+
+See [research.md](research.md). Key decisions:
+
+1. **Case-marker transport** — optional `caseMarkers: string[]` (marker type codes) on `OffenceDto` (user decision 2026-11-24).
+2. **Grouping key** — raw `OffenceDto.defendantId` + `caseUrn`; *not* the `masterDefendantId` dedupe used by other rules, because that would merge one person's separate cases (breaks AC7).
+3. **Anchor / placement** — DEFENDANT-level issue, `affectedDefendants=[defendantId]`. CPP issues a per-case defendant id, so the id identifies both defendant and case; the UI already renders DEFENDANT-level warnings above that defendant's first offence. No response-contract change.
+4. **Case is DV-marked** if *any* offence on that `caseUrn` (any defendant) carries a configured code, case-insensitive — tolerant of a caller populating markers on only some offences.
+5. **Offence "finally resulted"** = has ≥1 category `F` line. **Substantive** = has ≥1 `F` line whose short code is not excluded. **FODA** matched on any category.
+6. **Offences without `caseUrn`** are skipped (cannot be attributed to a case).
+7. **Contexts emitted for every group** (not only DV-marked) so the full condition lives in YAML.
+
+## Phase 1: Design & Contracts
+
+- [data-model.md](data-model.md) — context record, `PreprocessingDefinition` fields, algorithm, YAML, SQL.
+- [contracts/offence-dto-case-markers.md](contracts/offence-dto-case-markers.md) — upstream request change.
+- [contracts/dr-dv-018-response.md](contracts/dr-dv-018-response.md) — response shape for this rule.
+- [quickstart.md](quickstart.md) — build, run, manual verification.
+
+### CEL condition
+
+```text
+dvMarkerCount > 0
+  && offenceCount > 0
+  && finalOffenceCount == offenceCount
+  && substantiveFinalOffenceCount > 0
+  && fodaCount == 0
+```
+
+### AC → test traceability
+
+| AC | Unit (preprocessor / YAML) | IT (`DomesticViolenceFodaRuleIT`) | API (`DomesticViolenceFodaApiHttpLiveTest`) | `.http` |
+|----|----------------------------|-----------------------------------|---------------------------------------------|---------|
+| AC1 single substantive final, no FODA → warn | ✔ | ✔ exact wording, DEFENDANT level, defendantId | ✔ | ✔ |
+| AC2 mixed excluded + substantive → warn | ✔ | ✔ | ✔ | ✔ |
+| AC3 interim-only offence / unresulted offence → none | ✔ (both variants) | ✔ (both) | ✔ | ✔ ×2 |
+| AC4 all excluded → none | ✔ (+ parameterised over all 25 codes) | ✔ | ✔ | ✔ |
+| AC5 FODA on one offence → none | ✔ (+ FODA case-insensitive, any category) | ✔ | ✔ | ✔ |
+| AC6 no marker / other marker only → none | ✔ (both) | ✔ (both) | ✔ | ✔ ×2 |
+| AC7 multi-defendant / multi-case → per combination | ✔ | ✔ (2 defs × 2 cases, mixed outcome) | ✔ | ✔ |
+| AC8 WARNING, `isValid=true`; amend (add FODA) → cleared | ✔ (YAML severity) | ✔ (two calls) | ✔ (two calls) | ✔ |
+| AC9 alongside other warnings (DR-CONV-006 offence-level) | ✔ (rule-level: DR-DV-018 + DR-CONV-006 `CelValidationRule` on one request) | ✔ | ✔ | ✔ |
+
+Edge cases (unit only): null/empty request lists, blank `caseUrn`, null `caseMarkers`, marker code case-insensitivity,
+offence with F + I lines counts as final, one warning per combination regardless of offence count,
+result lines for offences not in `offences[]` ignored.
+
+### Test fixture conventions
+
+- Use a non-custodial substantive final result (`FO`, fine, category `F`) and `isConvicted: true` on offences, so
+  no other rule fires in isolation tests (DR-CONV-006 fires on final non-excluded results without conviction;
+  DR-SENT-001 on custodial results). AC9 deliberately sets `isConvicted: false` to co-trigger DR-CONV-006.
+- Assertions filter issues by `ruleId == "DR-DV-018"` except in AC9, which asserts both rule ids present.
+- Per design rules, **no** per-rule override / severity-ceiling IT.
+
+### Refresh 2026-11-25 — Delivery & Test Coverage (spec DR-001..DR-006)
+
+Fresh re-check against the Jira PDF found no functional drift. Gaps closed by this refresh:
+
+| Req | Gap found | Plan |
+|-----|-----------|------|
+| DR-001 | AC9 had no unit test; unit ACs were only covered via preprocessor counts + CEL shapes, never through the real rule | New `DomesticViolenceFodaRuleScenarioTest`: real `CelValidationRule("rules/DR-DV-018.yaml")` with `PreprocessorRegistry` → `ValidationIssue` per AC1–AC9 (AC9 also runs `DR-CONV-006` with `NoConvictionPreprocessor` on the same request) |
+| DR-002 | Excluded codes used `@MethodSource` (derived list); DV marker and FODA not parameterised | `@ParameterizedTest @ValueSource(strings = {…25 literal codes…})` + lower-case `@ValueSource`; `@ValueSource` for DV marker forms (`DV`, `dv`, ` Dv `) and non-DV markers; `@ValueSource` for FODA forms (`FODA`, `foda`, `Foda`) × `@EnumSource` category |
+| DR-003 | YAML test compared the list with a test constant, not literally | Keep exact-list assertion, written literally from the Jira table |
+| DR-004 | README counts to verify | Check rules table + rule/preprocessor counts (15 / 15) in README, CLAUDE.md, design_rules.md |
+| DR-005 | — | Verify CHANGELOG entry present and accurate |
+| DR-006 | — | `gradle jacocoTestReport`; confirm 100% line/branch on `DomesticViolenceFodaPreprocessor`, `DomesticViolenceFodaContext` |
+
+## Post-design Constitution Re-check
+
+All eight principles still PASS. The only Java change outside new classes is two additive record components on
+`PreprocessingDefinition` (builder-based, backward compatible).
+
+## Risks
+
+| Risk | Mitigation |
+|------|------------|
+| Upstream release lags | Resolved — `27.02.CRA-383` released and pinned (2026-12-01). |
+| Caller reuses one defendantId across two cases | Two identical-looking DEFENDANT warnings; documented in research.md; CPP issues per-case ids so not expected. |
+| DV `markerTypeCode` ≠ `DV` | Closed — `DV` confirmed 2026-12-02; YAML list keeps any future change config-only. Excluded list settled by Jira v2 (25 codes). |
+| Welsh wording | Owned by UI (all rules return English). |
+
+### Refresh 2026-12-01 — Jira v2
+
+Jira v2 diffed against v1: the only functional change is a 25th excluded result, `DNULL`
+(Dismissed - proceedings deemed a nullity). AC1–AC9, warning condition, FODA suppression and wording unchanged.
+No new design — config + test-oracle change only:
+
+| Area | Change |
+|------|--------|
+| `DR-DV-018.yaml` | append `DNULL` to `excludedFinalShortCodes` (25 codes) |
+| Unit — `DomesticViolenceFodaPreprocessorTest`, `DomesticViolenceFodaRuleYamlTest`, `DomesticViolenceFodaRuleScenarioTest` | literal `@ValueSource` lists and exact-list assertion gain `DNULL` (+ lower-case form) |
+| IT — `DomesticViolenceFodaRuleIT` | `EXCLUDED_CODES` gains `DNULL`; parameterised AC2/AC4 and all-excluded-on-own-offence scenarios cover 25 codes |
+| API — `DomesticViolenceFodaApiHttpLiveTest` | excluded-code list gains `DNULL` |
+| `CRA-383.http` | AC2-all / AC4-all scenarios extended to 25 offences (+ substantive offence for AC2-all) |
+| `CHANGELOG.md` | "24 excluded" → "25 excluded", `DNULL` named |
+| Upstream | `api-hearing-results-validator = "27.02.CRA-383"` (released) |
+
+Constitution re-check: unchanged — all PASS (YAML-first config change, Principle I).

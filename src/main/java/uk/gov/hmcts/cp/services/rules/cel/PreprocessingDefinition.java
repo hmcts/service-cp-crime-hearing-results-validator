@@ -63,5 +63,11 @@ public record PreprocessingDefinition(
         List<String> ccscShortCodes,
 
         // PreReleaseBailConditionPreprocessor: pre-release bail condition child short codes
-        List<String> preReleaseBailConditionShortCodes) {
+        List<String> preReleaseBailConditionShortCodes,
+
+        // Domestic-violence-FODA-specific fields (used by DomesticViolenceFodaPreprocessor):
+        // case marker type codes that make a case DV-marked, and result short codes (FODA)
+        // whose presence suppresses the warning
+        List<String> caseMarkerCodes,
+        List<String> suppressingShortCodes) {
 }
