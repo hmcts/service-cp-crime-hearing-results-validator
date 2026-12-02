@@ -47,5 +47,11 @@ public record PreprocessingDefinition(
 
         // Application-result-offence-specific field (used by
         // ApplicationResultOffencePreprocessor)
-        List<String> applicationOnlyShortCodes) {
+        List<String> applicationOnlyShortCodes,
+
+        // Domestic-violence-FODA-specific fields (used by DomesticViolenceFodaPreprocessor):
+        // case marker type codes that make a case DV-marked, and result short codes (FODA)
+        // whose presence suppresses the warning
+        List<String> caseMarkerCodes,
+        List<String> suppressingShortCodes) {
 }
