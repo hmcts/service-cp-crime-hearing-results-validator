@@ -3,7 +3,7 @@ package uk.gov.hmcts.cp.services.rules.cel;
 import static uk.gov.hmcts.cp.services.rules.cel.PreprocessorHelper.anyShortCodeIn;
 import static uk.gov.hmcts.cp.services.rules.cel.PreprocessorHelper.buildDefendantNames;
 import static uk.gov.hmcts.cp.services.rules.cel.PreprocessorHelper.groupResultsByOffence;
-import static uk.gov.hmcts.cp.services.rules.cel.PreprocessorHelper.hasUpperCode;
+import static uk.gov.hmcts.cp.services.rules.cel.PreprocessorHelper.upperOrNull;
 import static uk.gov.hmcts.cp.services.rules.cel.PreprocessorHelper.upperSet;
 
 import java.util.ArrayList;
@@ -35,11 +35,12 @@ import uk.gov.hmcts.cp.openapi.model.ResultLineDto;
  *       case-insensitively.</li>
  *   <li>{@code finalOffenceCount} — offences with at least one category F result line.</li>
  *   <li>{@code substantiveFinalOffenceCount} — offences with at least one category F line whose short
- *       code is not in {@code excludedFinalShortCodes}.</li>
+ *       code is present and not in {@code excludedFinalShortCodes}.</li>
  *   <li>{@code fodaCount} — offences with any line (any category) in {@code suppressingShortCodes}.</li>
  * </ul>
  * Result lines are attributed by {@code offenceId} only; lines for offences absent from
- * {@code offences[]} are ignored. Case URNs are compared trimmed and upper-cased, so one case is
+ * {@code offences[]} are ignored. Result-line short codes are compared trimmed and case-insensitively,
+ * like the configured codes. Case URNs are compared trimmed and upper-cased, so one case is
  * recognised however the caller formats its URN; the context carries that normalised URN. Offences
  * without a {@code caseUrn} or {@code defendantId} cannot be attributed to a defendant–case group and
  * are skipped. The full warning condition lives in YAML.
@@ -78,6 +79,7 @@ public class DomesticViolenceFodaPreprocessor implements ValidationPreprocessor 
                 final List<OffenceDto> offences = new ArrayList<>(group.getValue());
                 offences.sort(DISPLAY_ORDER);
                 final OffenceDto first = offences.getFirst();
+                final String caseUrn = normaliseCaseUrn(first.getCaseUrn());
 
                 long finalCount = 0;
                 long substantiveCount = 0;
@@ -88,7 +90,7 @@ public class DomesticViolenceFodaPreprocessor implements ValidationPreprocessor 
                     if (lines.stream().anyMatch(DomesticViolenceFodaPreprocessor::isFinal)) {
                         finalCount++;
                     }
-                    if (lines.stream().anyMatch(rl -> isFinal(rl) && !hasUpperCode(rl, excluded))) {
+                    if (lines.stream().anyMatch(rl -> isFinal(rl) && isSubstantive(rl, excluded))) {
                         substantiveCount++;
                     }
                     if (anyShortCodeIn(lines, suppressing)) {
@@ -99,8 +101,8 @@ public class DomesticViolenceFodaPreprocessor implements ValidationPreprocessor 
                 result.put(group.getKey(), new DomesticViolenceFodaContext(
                         first.getDefendantId(),
                         names.getOrDefault(first.getDefendantId(), UNKNOWN_DEFENDANT),
-                        normaliseCaseUrn(first.getCaseUrn()),
-                        dvCases.contains(normaliseCaseUrn(first.getCaseUrn())) ? 1L : 0L,
+                        caseUrn,
+                        dvCases.contains(caseUrn) ? 1L : 0L,
                         offences.size(),
                         finalCount,
                         substantiveCount,
@@ -113,6 +115,12 @@ public class DomesticViolenceFodaPreprocessor implements ValidationPreprocessor 
 
     private static boolean isFinal(final ResultLineDto line) {
         return line.getCategory() == ResultLineDto.CategoryEnum.F;
+    }
+
+    /** A final line is a substantive outcome when it has a short code that is not excluded. */
+    private static boolean isSubstantive(final ResultLineDto line, final Set<String> excluded) {
+        final String code = upperOrNull(line.getShortCode());
+        return code != null && !excluded.contains(code);
     }
 
     /** Canonical case key: trimmed and upper-cased; {@code null} stays {@code null}. */

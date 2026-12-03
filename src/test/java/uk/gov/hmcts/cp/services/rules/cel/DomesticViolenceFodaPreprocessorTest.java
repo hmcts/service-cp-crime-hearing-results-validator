@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import uk.gov.hmcts.cp.openapi.model.DefendantDto;
 import uk.gov.hmcts.cp.openapi.model.DraftValidationRequest;
@@ -374,6 +375,36 @@ class DomesticViolenceFodaPreprocessorTest {
 
             assertThat(result.get(key(DEF_1, CASE_1)).fodaCount()).isZero();
         }
+
+        /** Suppression is scoped to "any offence for that defendant on that case" — not the whole case. */
+        @Test
+        void preprocess_fodaOnCoDefendantOffenceInSameCase_should_count_foda_for_co_defendant_only() {
+            final Map<String, DomesticViolenceFodaContext> result = run(request(
+                    List.of(defendant(DEF_1, "Alex", "Smith", null), defendant("def-2", "Sam", "Jones", null)),
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV),
+                            offence("off-2", "def-2", CASE_1, 2, DV)),
+                    List.of(finalLine("off-1", "FO"),
+                            line("off-2", "def-2", "FO", ResultLineDto.CategoryEnum.F),
+                            line("off-2", "def-2", "FODA", ResultLineDto.CategoryEnum.A))));
+
+            assertThat(result).containsOnlyKeys(key(DEF_1, CASE_1), key("def-2", CASE_1));
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 1, 0);
+            assertCounts(result.get(key("def-2", CASE_1)), 1, 1, 1, 1, 1);
+        }
+
+        /**
+         * FODA is an offence result (BA, 2026-12-07): it is attributed by {@code offenceId} only, so a
+         * FODA line with no offence linkage does not suppress.
+         */
+        @Test
+        void preprocess_fodaWithoutOffenceId_should_not_count_foda() {
+            final Map<String, DomesticViolenceFodaContext> result = run(singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV)),
+                    finalLine("off-1", "FO"),
+                    line(null, DEF_1, "FODA", ResultLineDto.CategoryEnum.A)));
+
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 1, 0);
+        }
     }
 
     @Nested
@@ -479,6 +510,21 @@ class DomesticViolenceFodaPreprocessorTest {
             assertThat(result.get(key(DEF_1, "32DN3333333")).dvMarkerCount()).isZero();
         }
 
+        /** Same per-case defendant id on two DV cases: FODA on one case must not leak into the other. */
+        @Test
+        void preprocess_sameDefendantIdTwoDvCasesFodaOnOne_should_count_foda_per_case() {
+            final Map<String, DomesticViolenceFodaContext> result = run(singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV),
+                            offence("off-2", DEF_1, CASE_2, 1, DV)),
+                    finalLine("off-1", "FO"),
+                    finalLine("off-2", "FO"),
+                    line("off-2", DEF_1, "FODA", ResultLineDto.CategoryEnum.A)));
+
+            assertThat(result).containsOnlyKeys(key(DEF_1, CASE_1), key(DEF_1, CASE_2));
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 1, 0);
+            assertCounts(result.get(key(DEF_1, CASE_2)), 1, 1, 1, 1, 1);
+        }
+
         @Test
         void preprocess_threeQualifyingOffencesOnOneCase_should_produce_single_context() {
             final Map<String, DomesticViolenceFodaContext> result = run(singleDefendant(
@@ -573,12 +619,46 @@ class DomesticViolenceFodaPreprocessorTest {
             assertThat(result.get(key(DEF_1, CASE_1)).allOffenceIds()).containsExactly("off-1");
         }
 
+        /** A category F line with no short code is final but never a substantive outcome. */
+        @ParameterizedTest(name = "F line with short code \"{0}\" is not substantive")
+        @NullAndEmptySource
+        @ValueSource(strings = {" ", "\t"})
+        void preprocess_finalLineWithoutShortCode_should_not_count_as_substantive(final String code) {
+            final Map<String, DomesticViolenceFodaContext> result = run(singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV), offence("off-2", DEF_1, CASE_1, 2, DV)),
+                    finalLine("off-1", "WDRN"), finalLine("off-1", code), finalLine("off-2", code)));
+
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 2, 2, 0, 0);
+        }
+
+        /** Result-line short codes are trimmed like the configured codes. */
+        @ParameterizedTest(name = "padded line codes {0} → excluded and suppressing")
+        @ValueSource(strings = {" WDRN|FODA ", "wdrn |\tfoda", " Wdrn | Foda "})
+        void preprocess_paddedLineShortCodes_should_match_configured_codes(final String codes) {
+            final String[] parts = codes.split("\\|");
+            final Map<String, DomesticViolenceFodaContext> result = run(singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV)),
+                    finalLine("off-1", parts[0]),
+                    line("off-1", DEF_1, parts[1], ResultLineDto.CategoryEnum.A)));
+
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 0, 1);
+        }
+
         @Test
         void preprocess_lineForUnknownOffence_should_be_ignored() {
             final Map<String, DomesticViolenceFodaContext> result = run(singleDefendant(
                     List.of(offence("off-1", DEF_1, CASE_1, 1, DV)),
                     line("off-1", DEF_1, "RI", ResultLineDto.CategoryEnum.I),
                     finalLine("off-unknown", "FO")));
+
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 0, 0, 0);
+        }
+
+        @Test
+        void preprocess_nullCategoryLineOnly_should_not_count_as_final() {
+            final Map<String, DomesticViolenceFodaContext> result = run(singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV)),
+                    line("off-1", DEF_1, "FO", null)));
 
             assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 0, 0, 0);
         }

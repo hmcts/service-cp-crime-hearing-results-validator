@@ -27,15 +27,36 @@ see red, revert).
 
 | AC | Unit | IT `DomesticViolenceFodaRuleIT` | API `DomesticViolenceFodaApiHttpLiveTest` | `.http` |
 |----|------|------|------|------|
-| AC1 | T013, T014, T051 | T015 | T037 | T040 |
-| AC2 | T013, T014, T051 | T015 | T037 | T040 |
-| AC3 | T020, T052 | T022 | T037 | T040 |
-| AC4 | T020, T021, T052 | T022 | T037 | T040 |
-| AC5 | T020, T021, T052 | T022 | T037 | T040 |
-| AC6 | T020, T021, T052 | T022 | T037 | T040 |
-| AC7 | T026, T053 | T027 | T037 | T040 |
-| AC8 | T014, T051 | T015 | T037 | T040 |
-| AC9 | T054 (rule-level, with DR-CONV-006) | T031 | T037 | T040 |
+| AC1 | T013, T014, T051 | T015 | T037 | T040, T112 |
+| AC2 | T013, T014, T051, T107 | T015 | T037 | T040, T112 |
+| AC3 | T020, T052, T107 | T022, T110 | T037, T111 | T040, T112 |
+| AC4 | T020, T021, T052, T107 | T022 | T037 | T040, T112 |
+| AC5 | T020, T021, T052 | T022 | T037 | T040, T112 |
+| AC6 | T020, T021, T052, T107 | T022, T110 | T037, T111 | T040, T112 |
+| AC7 | T026, T053, T107 | T027, T110 | T037, T111 | T040, T112 |
+| AC8 | T014, T051, T108 | T015 | T037, T111 | T040, T112 |
+| AC9 | T054 (rule-level), T109 (aggregated via `DefaultValidationService`) | T031, T110 | T037, T111 | T040, T112 |
+
+### Edge cases pinned by PR #345 review (spec Session 2026-12-03, plan Refresh 2026-12-03)
+
+| Edge | AC | Unit preprocessor | Unit scenario | IT | API live | `.http` |
+|------|----|-------------------|---------------|----|----------|---------|
+| E1 co-defendant FODA, same case → warn def-1 only | AC5 | T090 | T090 | T090 | T093 | T094 |
+| E2 same defendantId, 2 DV cases, FODA on one → 1 warning | AC7 | T090 | T090 | T090 | T093 | T094 |
+| E3 marker `" dv "` → warn | AC6 | T056 | T091 | T090 | T093 | T094 |
+| E4 marker `"Domestic Violence"` (label) → none | AC6 | T056 | T091 | T090 | T093 | T094 |
+| E5 null-category line only → none | AC3 | T090 | T090 | T090 | T093 | T094 |
+| E6 `I` + `F` on one offence → warn | AC3/AC1 | T013 | T090 | T090 | T093 | T094 |
+
+### Second-pass audit gaps (plan Refresh 2026-12-03 second pass)
+
+| Gap | AC | Unit scenario | IT | API live | `.http` |
+|-----|----|---------------|----|----------|---------|
+| G1 URG co-trigger asserts total warnings == 2 | AC9 | — (rules run separately, by design) | T101 | T102 | (title already states both) |
+| G2 not-final offence vs any result on the other offence | AC3 | T099 | T101 | T102 | T103 |
+| G3 several cases, none DV-marked → none | AC6 | T099 | T101 | T102 | T103 |
+| G4 FODA forms at rule level (`@ValueSource`) | AC5 | T100 | — | — | — |
+| G5 25 excluded + `FO` in one request → warn | AC2 | (T069 per-code) | T101 | T102 | existing AC2-all |
 
 ---
 
@@ -261,7 +282,97 @@ then YAML (T072 green).
     (one PMD AvoidDuplicateLiterals in the API test fixed via `DEF_2`). JaCoCo: `DomesticViolenceFodaPreprocessor` 62/62 lines, 44/44 branches;
     `DomesticViolenceFodaContext` 13/13, 4/4. `gradle api`: DV 66/66, endorsable 8/8, rules list 4/4.
 
+---
+
+## Phase 12: Refresh 2026-12-03 — PR #345 review edge cases (E1–E6) at every level
+
+**Purpose**: close the ✘ cells of the plan "Refresh 2026-12-03" inventory. Test-only — the preprocessor already
+behaves this way, so each new test is proven meaningful by a temporary mutation (see T095), not red-before-production.
+
+- [X] T090 [US2] [US3] PR #345 fixes (committed in 3703945): `DomesticViolenceFodaPreprocessorTest` E1/E2/E5; `DomesticViolenceFodaRuleScenarioTest` E1/E2/E5/E6; `DomesticViolenceFodaRuleIT` E1–E6
+- [X] T091 [P] [US2] `src/test/java/uk/gov/hmcts/cp/services/rules/cel/DomesticViolenceFodaRuleScenarioTest.java` `Ac6NoDvMarker`: E3 `" dv "` → `assertSingleDvWarning(def-1)`; E4 `"Domestic Violence"` → empty
+- [X] T092 [P] [US2] `DomesticViolenceFodaRuleScenarioTest.java` `Ac6NoDvMarker`: `@ParameterizedTest @ValueSource` over non-DV marker forms (`VW`, `YC`, `DVX`, `D V`, `Domestic Violence`) → no issue, and DV forms (`DV`, `dv`, ` dv `) → one warning — rule-level counterpart of T056
+- [X] T093 [P] [US2] [US3] `src/apiTest/java/uk/gov/hmcts/cp/http/DomesticViolenceFodaApiHttpLiveTest.java`: add E1 (`ac5_foda_on_co_defendant_offence_should_warn_only_defendant_without_foda`), E2 (`ac7_same_defendant_id_two_dv_cases_foda_on_one_should_warn_once`), E3 (`ac6_padded_lower_case_dv_marker_should_return_warning`), E4 (`ac6_dv_display_label_should_not_return_warning`), E5 (`ac3_null_category_line_should_not_return_warning`), E6 (`ac3_interim_and_final_on_same_offence_should_return_warning`)
+- [X] T094 [P] [US2] [US3] `specs/019-dv-marker-foda-warning/CRA-383.http`: one request per E1–E6 (`AC5b`, `AC7e`, `AC6c`, `AC6d`, `AC3c`, `AC3d`) with expected outcome in the `###` title, mirroring T093
+- [X] T095 Mutation-verify: (a) count FODA case-wide instead of per group → E1 red; (b) key FODA by defendant only → E2 red; (c) treat `null` category as final → E5 red; revert each
+- [X] T096 [P] Verify `README.md` (15 rules / 15 preprocessors, DR-DV-018 row), `CLAUDE.md`, `.claude/rules/design_rules.md`, `CHANGELOG.md` DR-DV-018 entry — update only if drifted
+- [X] T097 `gradle build` green; `gradle jacocoTestReport` → 100% line/branch on `DomesticViolenceFodaPreprocessor`, `DomesticViolenceFodaContext`; `gradle api --tests "uk.gov.hmcts.cp.http.DomesticViolenceFodaApiHttpLiveTest"` (needs Docker — record if not run)
+  - Results 2026-12-03: mutations M1 (FODA counted request-wide), M2 (null category = final), M3 (any `I` line = not final) each red in
+    `DomesticViolenceFodaPreprocessorTest`, `DomesticViolenceFodaRuleScenarioTest` and `DomesticViolenceFodaRuleIT`; reverted.
+    `gradle build` green: 1736 unit+IT tests, Checkstyle + PMD clean (one PMD AvoidDuplicateLiterals in the API test fixed via `FODA`/`ANCILLARY`).
+    JaCoCo: `DomesticViolenceFodaPreprocessor` 56/56 lines, 38/38 branches; `DomesticViolenceFodaContext` 13/13, 4/4.
+    `gradle api`: DV live 72/72, all API 172/172. `CRA-383.http` gains AC3c, AC3d, AC5b, AC6c, AC6d, AC7e; header list gains `DNULL`.
+- [X] T098 `/code-review` on the branch diff; apply fixes; repeat until clean. Do NOT commit — ran 2026-12-03: 8 findings triaged, none in new code; shortCode trim (shared helper) deferred to a separate ticket; Flyway ignored per user
+
+---
+
+## Phase 13: Refresh 2026-12-03 (second pass) — independent AC audit gaps G1–G5
+
+**Purpose**: close the partial-coverage gaps from the independent audit. Test-only; each new test proven by mutation (T104).
+
+- [X] T099 [P] [US2] `src/test/java/uk/gov/hmcts/cp/services/rules/cel/DomesticViolenceFodaRuleScenarioTest.java`: AC3 `@ParameterizedTest @ValueSource(strings = {"FO", "IMP", "WDRN", "FODA"})` — off-1 resulted with the value (category F, or A for FODA), off-2 interim `RI` only → no issue (G2); AC6 two defendants on two unmarked cases, all `FO` → no issue (G3)
+- [X] T100 [P] [US2] `DomesticViolenceFodaRuleScenarioTest.java` AC5: `@ParameterizedTest @ValueSource(strings = {"FODA", "foda", "Foda"})` FODA on the defendant's offence → no issue (G4)
+- [X] T101 [P] [US2] [US4] `src/test/java/uk/gov/hmcts/cp/integration/DomesticViolenceFodaRuleIT.java`: AC3 `@ValueSource` other-offence results (G2); AC6 two unmarked cases (G3); AC2 all 25 excluded on off-0..off-24 + `FO` on off-25 → one warning for `def-1` (G5); AC9 URG → `$.warnings` hasSize(2) (G1)
+- [X] T102 [P] [US2] [US4] `src/apiTest/java/uk/gov/hmcts/cp/http/DomesticViolenceFodaApiHttpLiveTest.java`: same four scenarios as T101 (G1, G2, G3, G5)
+- [X] T103 [P] [US2] `specs/019-dv-marker-foda-warning/CRA-383.http`: `AC3e` (off-1 `IMP`, off-2 `WDRN`, off-3 `RI` interim → no DR-DV-018) and `AC6e` (two defendants, two unmarked cases, all `FO` → no DR-DV-018)
+- [X] T104 Mutation-verify: (a) count only the first offence's finality → G2 red; (b) treat any case as DV-marked → G3 red; revert
+- [X] T105 `gradle build` green; `gradle jacocoTestReport` 100% line/branch on `DomesticViolenceFodaPreprocessor`/`DomesticViolenceFodaContext`; `gradle api` DV live green
+  - Results 2026-12-03 (second pass): U1 — `FODA` dropped from the G2 value list (it suppresses on its own; AC5 covers it), G2 uses
+    `FO`, `IMP`, `COEW`, `WDRN`, `DISM`. U2 mutation (any substantive final ⇒ every offence final) red in G2 scenario + IT; "every case
+    DV-marked" mutation red in G3 scenario + IT; reverted. `gradle build` green: 1752 unit+IT, Checkstyle + PMD clean (two
+    AvoidDuplicateLiterals in the API test fixed via `WITHDRAWN` / `OFF_PREFIX`); `gradle api` 179/179 (DV live 79/79).
+    JaCoCo: `DomesticViolenceFodaPreprocessor` 56/56 lines, 38/38 branches; `DomesticViolenceFodaContext` 13/13, 4/4.
+- [X] T106 `/code-review` on the working-tree diff; apply fixes; repeat until clean. Do NOT commit — ran 2026-12-03: 8 findings; applied: compute normalised caseUrn once per group (DomesticViolenceFodaPreprocessor); rest triaged (by design / pre-existing shared helper / Flyway ignored per user)
+
+---
+
+## Phase 14: Refresh 2026-12-04 — third fresh four-level audit gaps H1–H10
+
+**Purpose**: close the gaps from plan "Refresh 2026-12-04". Test-only (no production / YAML / SQL change); each new behavioural test proven by mutation (T113).
+
+- [X] T107 [P] [US2] [US3] `src/test/java/uk/gov/hmcts/cp/services/rules/cel/DomesticViolenceFodaRuleScenarioTest.java`: (H1) replace the two `@MethodSource("excludedCodes")` tests with literal `@ValueSource(strings = {…25 Jira codes…})`; (H4) AC6 `@ValueSource {"FO","IMP","WDRN","DISM","RI"}` on an unmarked case → no issue; (H5) AC6 markers `["VW","DV"]` → one warning; (H6) AC3 off-2 with only a non-FODA ancillary line (`category A`) → no issue; (H7) AC7 same `defendantId` on two qualifying DV cases → two warnings, both `def-1`
+- [X] T108 [US1] `DomesticViolenceFodaRuleScenarioTest.java` (H2): delete the always-true `isNotSameAs` assertion in the AC9 test (assert distinct rule ids / levels instead); rename `evaluate_qualifyingRequest_should_return_warning_only_never_error` so its name matches what it checks
+- [X] T109 [US4] New `src/test/java/uk/gov/hmcts/cp/services/rules/cel/DomesticViolenceFodaAggregationTest.java` (H3, H2): real `DefaultValidationService` over real `CelValidationRule`s DR-DV-018 + DR-CONV-006 + DR-URG-008; one request (CROWN, bail `B`, `isConvicted=false`, DV case, `FO`) → `isValid=true`, errors empty, three separate warnings (DV DEFENDANT, URG DEFENDANT, CONV OFFENCE); same request + FODA → DV warning gone, other two unchanged (AC8)
+- [X] T110 [P] [US2] [US3] [US4] `src/test/java/uk/gov/hmcts/cp/integration/DomesticViolenceFodaRuleIT.java`: H3 combined three-warning request; H4 `@ValueSource` results on unmarked case; H5 `["VW","DV"]`; H6 ancillary-only offence; H7 same defendantId two qualifying cases → 2 warnings; H8 two defendants on the same DV case both warned
+- [X] T111 [P] [US2] [US3] [US4] `src/apiTest/java/uk/gov/hmcts/cp/http/DomesticViolenceFodaApiHttpLiveTest.java`: same scenarios as T110 (H3–H8); (H10) `GET /api/validation/rules/DR-DV-018` → severity WARNING, priority 19000, enabled (read-only; no rule toggling)
+- [X] T112 [P] `specs/019-dv-marker-foda-warning/CRA-383.http`: (H9) add a `> {% client.test(...) %}` handler to every request asserting the DR-DV-018 warning count / `defendantId` (and `isValid`, other rule ids where relevant); new requests `AC3f` (ancillary-only offence), `AC6f` (`["VW","DV"]`), `AC7f` (same defendantId, two qualifying cases → 2), `AC7g` (two defendants same DV case → 2), `AC9c` (DV + URG + CONV together)
+- [X] T113 Mutation-verify: (a) treat any line (any category) as final → H6 red; (b) match only the first marker in `caseMarkers` → H5 red; (c) dedupe contexts by `defendantId` → H7 red; revert each
+- [X] T114 `gradle build` green (Checkstyle, PMD); `gradle jacocoTestReport` 100% line/branch on `DomesticViolenceFodaPreprocessor` / `DomesticViolenceFodaContext`; `gradle api` DV live green (needs Docker — record if not run)
+- [X] T115 [P] Verify README (15 rules / 15 preprocessors, DR-DV-018 row), CHANGELOG entry, CLAUDE.md, design rules — update only if drifted
+  - Results 2026-12-04: 6 new tests red under their mutations (`gradle test` has `failFast`, so each target run on its own):
+    M-a any categorised line final → H6 scenario + IT red; M-b first marker only → H5 scenario + IT red; M-c group by
+    defendant only → H7 scenario + IT red; AC1 control stays green under all three (mutations compile); reverted.
+    `gradle clean build` green: 1776 unit+IT, Checkstyle + PMD clean (one AvoidDuplicateLiterals in the API test fixed
+    via `DISMISSED`). JaCoCo: `DomesticViolenceFodaPreprocessor` 56/56 lines, 38/38 branches; `DomesticViolenceFodaContext`
+    13/13, 4/4. `gradle api` 191/191 (DV live 91/91). `CRA-383.http`: 32 requests, each with a `client.test` handler; run
+    against a fresh `docker compose up --build` stack → 32/32 pass. (A first run without `--build` reused a stale
+    2026-11-25 image and failed AC4-all / AC7d — documented in the `.http` header and quickstart.) README / CHANGELOG
+    unchanged (no rule/preprocessor/behaviour change).
+- [X] T116 `/code-review` on the working-tree diff; apply fixes; repeat until clean. Do NOT commit
+
+---
+
+## Phase 15: Final code review follow-ups 2026-12-04 (items 3 and 8; user: "fix all necessary from 3 to 8")
+
+- [X] T117 [P] Red: `PreprocessorHelperTest` — `upperOrNull` trims / blank → null; `hasUpperCode` matches padded line codes, blank → false
+- [X] T118 Green: `PreprocessorHelper.upperOrNull` trims and maps blank to `null` (shared helper, all rules)
+- [X] T119 [P] [US2] Red: `DomesticViolenceFodaPreprocessorTest` — F line with null/blank short code is final but not substantive; padded line codes match excluded/suppressing sets
+- [X] T120 [US2] Green: `DomesticViolenceFodaPreprocessor.isSubstantive` — non-blank, non-excluded code required
+- [X] T121 [P] [US2] Rule/IT/API/`.http`: scenario (blank code + WDRN, padded excluded, padded FODA), IT + API (`""`, `" "`, `" DNULL "` with WDRN; `" foda "`), `.http` AC4b / AC5c
+- [X] T122 Item 5 (no-URN DV case) implemented then reverted on user decision — DV cases always carry a URN; tests and `.http` AC1b/AC3g removed
+- [X] T123 Mutation-verify, full build, API, `.http`, coverage
+  - Results: M3 (blank code substantive) → scenario + IT red; M8 (no trim) → scenario + IT red; restored. `gradle clean build`
+    green: 1806 unit+IT, Checkstyle + PMD clean. `gradle api` 195/195 (DV 95/95). `CRA-383.http` 34/34 against a fresh
+    `--build` stack. JaCoCo: `DomesticViolenceFodaPreprocessor` 58/58 lines, 42/42 branches; `DomesticViolenceFodaContext`
+    13/13, 4/4; `PreprocessorHelper` changed lines fully covered (remaining gaps pre-existing).
+
 ## Dependencies & Execution Order
+
+- **Phase 14** → T107–T112 parallel (T108 after T107, same file) → T113 → T114 → T115 → T116.
+
+- **Phase 13** → T099–T103 parallel → T104 → T105 → T106.
+
+- **Phase 12** → T091–T094 parallel → T095 → T096 → T097 → T098.
 
 - **Phase 1 (Setup)** → blocks everything (DTO field).
 - **Phase 2 (Foundational)** → blocks all stories. T005 → T006/T008; T006 → T007; T008 → T009/T011; T009+T010 → T011/T012.

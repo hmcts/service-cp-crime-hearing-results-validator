@@ -71,3 +71,23 @@
   test, so a typo propagates); a `DefaultValidationService` unit test for AC9 (rejected: needs feature-toggle and
   override mocks; two `CelValidationRule` instances on one request prove coexistence with less scaffolding, and
   the IT/API levels already cover the full service).
+
+## R-2026-12-03 — PR #345 review: suppression scope and category edge cases
+
+- **Decision**: FODA suppression is counted per `(defendantId, caseUrn)` group — a co-defendant's FODA, or the
+  same defendant id's FODA on a different case, never suppresses. A line with `category == null` is not final.
+  An offence with any `F` line is final even if it also has `I` lines.
+- **Rationale**: Jira scopes FODA to "any offence for **that defendant** on **that case**"; AC7 evaluates each
+  case separately; `category` is optional in the API schema and an uncategorised line cannot be shown to be final;
+  AC3's "interim result" reads most naturally as "no final result yet".
+- **Alternatives considered**: case-wide FODA (rejected — contradicts Jira wording); treating `I`+`F` as
+  not-final (rejected — a sentenced offence with an earlier interim line would never warn).
+
+## R-2026-12-03b — AC3 "whatever results are on the other offences"
+
+- **Decision**: test AC3 with the not-final offence alongside other offences resulted substantively (`FO`, `IMP`),
+  with an excluded result (`WDRN`), and with `FODA` — all must give no warning.
+- **Rationale**: the AC's "whatever" clause means the not-final offence alone decides the outcome; a single `FO`
+  fixture cannot show that.
+- **Alternatives considered**: all 25 excluded codes on the other offence (rejected — the excluded list is already
+  exhaustively parameterised in AC2/AC4; a representative set per result class is sufficient).

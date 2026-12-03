@@ -19,7 +19,13 @@ gradle jacocoTestReport # confirm full coverage of the new preprocessor/context
 
 Run the service locally (port 4550) and execute
 `specs/019-dv-marker-foda-warning/CRA-383.http`. Each request is labelled with its AC and
-expected outcome.
+expected outcome, and carries a `client.test` response handler that asserts it (IntelliJ HTTP client).
+
+```bash
+docker compose up -d --build --wait app db wiremock   # --build: otherwise a stale local image may be reused
+# … run CRA-383.http …
+docker compose down
+```
 
 | AC | Payload essentials | Expect DR-DV-018 |
 |----|--------------------|------------------|
@@ -31,4 +37,4 @@ expected outcome.
 | AC6 | no markers / `caseMarkers:["VW"]` | none |
 | AC7 | 2 defendants × 2 cases, mixed | one per qualifying pair |
 | AC8 | AC1 → `isValid:true`; resend with FODA → cleared | as stated |
-| AC9 | AC1 with `isConvicted:false` | DR-DV-018 + DR-CONV-006 |
+| AC9 | AC1 with `isConvicted:false` (+ CROWN, bail `B` for DR-URG-008) | DR-DV-018 + DR-CONV-006 (+ DR-URG-008), each separate |

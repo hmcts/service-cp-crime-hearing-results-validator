@@ -96,9 +96,17 @@ Hearings can contain several defendants and several cases. Each defendant–case
 
 ### Edge Cases
 
-- Defendant has a final non-excluded result AND an interim result on the same offence → the offence counts as finally resulted (has a category F result); see Assumptions.
+- Defendant has a final non-excluded result AND an interim result on the same offence → the offence counts as finally resulted (has a category F result) and the warning is still raised; see Assumptions. (AC3's "has an interim result" means *only* interim results, not "any interim result".)
+- A result line with no category is not a final result; an offence whose only line has no category is not finally resulted → no warning.
 - An offence carries both an excluded and a non-excluded final result → counts as having a non-excluded final result.
 - FODA entered on an offence with no other result → FODA suppresses; the offence is otherwise treated per its other results.
+- FODA suppression is scoped to the defendant on the case: FODA on a **co-defendant's** offence on the same DV case does not suppress the warning for a defendant without FODA.
+- FODA suppression is scoped to the case: the same per-case defendant id with offences on two DV cases and FODA on only one case still warns for the other case.
+- The same per-case defendant id with offences on two DV cases where **both** qualify → one warning per case (two warnings naming the same id); warnings are not de-duplicated. Not expected in CPP (per-case defendant ids), but pinned.
+- A non-DV marker alongside the DV marker on a case (e.g. `VW`, `DV`) does not prevent the match.
+- An offence whose only line is a non-FODA ancillary (category `A`) result is not finally resulted → no warning.
+- Result-line short codes are compared trimmed and case-insensitively (`" foda "` suppresses, `"WDRN "` is excluded).
+- A final (category `F`) line with a blank short code makes the offence finally resulted but is never a substantive outcome (an otherwise all-excluded case does not warn).
 - DV marker matching is case-insensitive on the marker type code and ignores display labels.
 - Case identifiers are compared trimmed and case-insensitively, so `32DN1111111`, `32dn1111111` and ` 32DN1111111 ` are one case (a co-defendant's DV marker marks the whole case regardless of URN formatting).
 - Offences in the request with no case identifier (or no defendant) cannot be attributed to a case and are not evaluated by this rule.
@@ -141,7 +149,7 @@ Hearings can contain several defendants and several cases. Each defendant–case
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of the nine acceptance criteria are covered by automated tests at unit, integration and live API level.
+- **SC-001**: 100% of the nine acceptance criteria are covered by automated tests at unit, integration and live API level, and by at least one manual request in the feature's `.http` file.
 - **SC-002**: For every qualifying defendant–case combination exactly one warning is returned; for every non-qualifying combination zero are returned.
 - **SC-003**: Adding the rule does not change the issues returned by any existing rule for the same input.
 - **SC-004**: Court users can still share results 100% of the time when only this warning is present.
@@ -169,6 +177,32 @@ Hearings can contain several defendants and several cases. Each defendant–case
 
 - Case URN grouping and DV-marker lookup normalised (trim + upper-case) — see Edge Cases.
 - DR-END-012 excluded list aligned: `DNULL` added (DR-CONV-006 / DR-DISQ-002 already exclude it).
+
+### Session 2026-12-03 (PR #345 review + re-verification against Jira v2 PDF)
+
+- AC1–AC9, the four-part warning condition, the 25 excluded codes, FODA suppression, the wording and the case-marker notes re-checked against Jira v2 — no drift.
+- Q: Does FODA on a co-defendant's offence on the same case suppress? → A: No — Jira scopes suppression to "any offence for **that defendant** on that case" (Edge Cases).
+- Q: Same per-case defendant id on two DV cases, FODA on one? → A: Evaluated per case; the other case still warns (AC7).
+- Q: Result line with no category? → A: Not final (Edge Cases).
+- Q: Offence with both an `I` and an `F` line — AC3 or AC1? → A: Final; warns (AC3 applies only where an offence has no `F` line).
+- Flyway migration ordering vs. CRA-337 (`V1.016`) is a deployment-coordination matter, out of scope for this spec.
+
+### Session 2026-12-03 (second pass — fresh re-verification, user request)
+
+- Spec re-read clause by clause against Jira v2: four-part warning condition, 25 excluded codes (order and spelling, ending `DNULL`), FODA suppression, AC1–AC9 (incl. AC3 "interim result, or no result", AC6 "other case markers", AC7 "two cases evaluated separately", AC8 amend-and-re-run, AC9 "defendant level or offence level"), wording and notes — no drift. E1–E6 remain consistent with the Jira wording.
+- Code-review triage (no spec change): trimming of inbound result `shortCode` is shared preprocessor behaviour across all rules — out of scope here, candidate for a separate ticket.
+
+### Session 2026-12-04 (third pass — fresh re-verification, user request)
+
+- Spec re-read against Jira v2: four-part warning condition, 25 excluded codes (Jira order, ending `DNULL`), FODA suppression scoped to the defendant on the case, AC1–AC9, wording (Welsh owned by UI) and case-marker notes (key off `markerTypeCode`, per defendant per case) — no functional drift.
+- SC-001 aligned with DR-001: the `.http` file is the fourth coverage level.
+
+### Session 2026-12-04 (final code review follow-ups, user decision)
+
+- Q: Blank short code on a final line? → A: Final, but not substantive (AC4).
+- Q: Padded result-line short codes? → A: Trimmed like configured codes (shared helper; AC4/AC5).
+- Q: DV case without a `caseUrn`? → A: Not a business case — DV cases always carry a URN; offences without a `caseUrn` stay unattributed and skipped (unchanged).
+- Not changed (reviewed): marker label vs code is a caller contract concern; same `defendantId` on two DV cases cannot be disambiguated without a response-contract change (not expected — per-case ids); `I`+`F` interpretation stands (2026-12-03).
 
 ## Dependencies
 

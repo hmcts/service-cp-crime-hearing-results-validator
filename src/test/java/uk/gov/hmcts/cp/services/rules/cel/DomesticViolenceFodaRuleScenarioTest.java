@@ -12,12 +12,11 @@ import static uk.gov.hmcts.cp.services.rules.cel.DomesticViolenceFodaPreprocesso
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import uk.gov.hmcts.cp.openapi.model.AffectedDefendant;
 import uk.gov.hmcts.cp.openapi.model.AffectedOffence;
 import uk.gov.hmcts.cp.openapi.model.DraftValidationRequest;
@@ -48,11 +47,6 @@ class DomesticViolenceFodaRuleScenarioTest {
     private final OffenceDisplayHelper helper = new OffenceDisplayHelper();
 
     private final CelValidationRule dvRule = rule("rules/DR-DV-018.yaml", new DomesticViolenceFodaPreprocessor());
-
-    /** Every Jira excluded short code, sourced from the preprocessor test so the list lives in one place. */
-    static Stream<String> excludedCodes() {
-        return DomesticViolenceFodaPreprocessorTest.EXCLUDED_CODES.stream();
-    }
 
     private CelValidationRule rule(final String path, final ValidationPreprocessor preprocessor) {
         return new CelValidationRule(path,
@@ -127,7 +121,9 @@ class DomesticViolenceFodaRuleScenarioTest {
         }
 
         @ParameterizedTest(name = "excluded {0} + substantive FO")
-        @MethodSource("uk.gov.hmcts.cp.services.rules.cel.DomesticViolenceFodaRuleScenarioTest#excludedCodes")
+        @ValueSource(strings = {"WDRN", "WDRNOFF", "DISM", "DINE", "DINI", "DISCH", "DISC", "CTROF", "IREMFILE",
+            "ERR", "ERRF", "DHD", "ONI", "DCS", "DCCFSA", "DCCFSTA", "CQUASH", "IQUASH", "RESTRAO", "STAYP",
+            "RBBH", "SOCOR", "PDW", "RBBO", "DNULL"})
         void evaluate_eachExcludedCodePlusSubstantive_should_return_one_warning(final String code) {
             final DraftValidationRequest req = singleDefendant(
                     List.of(offence("off-1", DEF_1, CASE_1, 1, DV), offence("off-2", DEF_1, CASE_1, 2, DV)),
@@ -158,11 +154,70 @@ class DomesticViolenceFodaRuleScenarioTest {
 
             assertThat(issues(dvRule, req)).isEmpty();
         }
+
+        /** "Whatever results are on the other offences": the offence without a final result alone decides. */
+        @ParameterizedTest(name = "other offence resulted {0} (F), second offence interim → no issue")
+        @ValueSource(strings = {"FO", "IMP", "COEW", "WDRN", "DISM"})
+        void evaluate_interimOffenceWhateverOtherFinalResult_should_return_no_issue(final String otherResult) {
+            final DraftValidationRequest req = singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV), offence("off-2", DEF_1, CASE_1, 2, DV)),
+                    finalLine("off-1", otherResult), line("off-2", DEF_1, "RI", ResultLineDto.CategoryEnum.I));
+
+            assertThat(issues(dvRule, req)).isEmpty();
+        }
+
+        @Test
+        void evaluate_nullCategoryLineOnly_should_return_no_issue() {
+            final DraftValidationRequest req = singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV)), line("off-1", DEF_1, "FO", null));
+
+            assertThat(issues(dvRule, req)).isEmpty();
+        }
+
+        /** An offence whose only line is a non-FODA ancillary (category A) result is not finally resulted. */
+        @Test
+        void evaluate_secondOffenceAncillaryOnly_should_return_no_issue() {
+            final DraftValidationRequest req = singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV), offence("off-2", DEF_1, CASE_1, 2, DV)),
+                    finalLine("off-1", "FO"), line("off-2", DEF_1, "COSTS", ResultLineDto.CategoryEnum.A));
+
+            assertThat(issues(dvRule, req)).isEmpty();
+        }
+
+        /** Interpretation lock-in: an interim line alongside a final line on the same offence still counts as final. */
+        @Test
+        void evaluate_interimAndFinalOnSameOffence_should_return_one_warning() {
+            final DraftValidationRequest req = singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV)),
+                    line("off-1", DEF_1, "RI", ResultLineDto.CategoryEnum.I), finalLine("off-1", "FO"));
+
+            assertSingleDvWarning(issues(dvRule, req), DEF_1);
+        }
     }
 
     @Nested
     @DisplayName("AC4 – warning not shown when every offence has an excluded result")
     class Ac4AllExcluded {
+
+        /** A final line with no short code is not a substantive outcome. */
+        @ParameterizedTest(name = "excluded WDRN + final line with code {0} → no issue")
+        @ValueSource(strings = {"", " "})
+        void evaluate_excludedPlusFinalLineWithoutShortCode_should_return_no_issue(final String code) {
+            final DraftValidationRequest req = singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV)),
+                    finalLine("off-1", "WDRN"), finalLine("off-1", code));
+
+            assertThat(issues(dvRule, req)).isEmpty();
+        }
+
+        @ParameterizedTest(name = "padded excluded code {0} → no issue")
+        @ValueSource(strings = {" WDRN", "DNULL ", " dism "})
+        void evaluate_paddedExcludedCode_should_return_no_issue(final String code) {
+            final DraftValidationRequest req = singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV)), finalLine("off-1", code));
+
+            assertThat(issues(dvRule, req)).isEmpty();
+        }
 
         @Test
         void evaluate_allExcludedFinals_should_return_no_issue() {
@@ -174,7 +229,9 @@ class DomesticViolenceFodaRuleScenarioTest {
         }
 
         @ParameterizedTest(name = "excluded {0} only")
-        @MethodSource("uk.gov.hmcts.cp.services.rules.cel.DomesticViolenceFodaRuleScenarioTest#excludedCodes")
+        @ValueSource(strings = {"WDRN", "WDRNOFF", "DISM", "DINE", "DINI", "DISCH", "DISC", "CTROF", "IREMFILE",
+            "ERR", "ERRF", "DHD", "ONI", "DCS", "DCCFSA", "DCCFSTA", "CQUASH", "IQUASH", "RESTRAO", "STAYP",
+            "RBBH", "SOCOR", "PDW", "RBBO", "DNULL"})
         void evaluate_eachExcludedCodeAlone_should_return_no_issue(final String code) {
             final DraftValidationRequest req = singleDefendant(
                     List.of(offence("off-1", DEF_1, CASE_1, 1, DV)), finalLine("off-1", code));
@@ -200,6 +257,16 @@ class DomesticViolenceFodaRuleScenarioTest {
     @DisplayName("AC5 – warning not shown when FODA has been entered")
     class Ac5FodaEntered {
 
+        @ParameterizedTest(name = "padded FODA {0} → no issue")
+        @ValueSource(strings = {" FODA", "FODA ", " foda "})
+        void evaluate_paddedFoda_should_return_no_issue(final String foda) {
+            final DraftValidationRequest req = singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV)),
+                    finalLine("off-1", "FO"), line("off-1", DEF_1, foda, ResultLineDto.CategoryEnum.A));
+
+            assertThat(issues(dvRule, req)).isEmpty();
+        }
+
         @Test
         void evaluate_fodaOnAnotherOffenceForDefendantOnCase_should_return_no_issue() {
             final DraftValidationRequest req = singleDefendant(
@@ -208,6 +275,29 @@ class DomesticViolenceFodaRuleScenarioTest {
                     line("off-2", DEF_1, "FODA", ResultLineDto.CategoryEnum.A));
 
             assertThat(issues(dvRule, req)).isEmpty();
+        }
+
+        @ParameterizedTest(name = "suppressing form \"{0}\" → no issue")
+        @ValueSource(strings = {"FODA", "foda", "Foda"})
+        void evaluate_eachFodaForm_should_return_no_issue(final String foda) {
+            final DraftValidationRequest req = singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV)),
+                    finalLine("off-1", "FO"), line("off-1", DEF_1, foda, ResultLineDto.CategoryEnum.A));
+
+            assertThat(issues(dvRule, req)).isEmpty();
+        }
+
+        /** FODA on a co-defendant's offence in the same DV case suppresses only the co-defendant. */
+        @Test
+        void evaluate_fodaOnCoDefendantOffenceInSameCase_should_warn_only_for_defendant_without_foda() {
+            final DraftValidationRequest req = request(
+                    List.of(defendant(DEF_1, "Alex", "Smith", null), defendant("def-2", "Sam", "Jones", null)),
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV), offence("off-2", "def-2", CASE_1, 2, DV)),
+                    List.of(finalLine("off-1", "FO"),
+                            line("off-2", "def-2", "FO", ResultLineDto.CategoryEnum.F),
+                            line("off-2", "def-2", "FODA", ResultLineDto.CategoryEnum.A)));
+
+            assertSingleDvWarning(issues(dvRule, req), DEF_1);
         }
     }
 
@@ -227,6 +317,78 @@ class DomesticViolenceFodaRuleScenarioTest {
         void evaluate_otherCaseMarkerOnly_should_return_no_issue() {
             final DraftValidationRequest req = singleDefendant(
                     List.of(offence("off-1", DEF_1, CASE_1, 1, List.of("VW"))), finalLine("off-1", "FO"));
+
+            assertThat(issues(dvRule, req)).isEmpty();
+        }
+
+        /** "No case in the hearing has the DV marker": several defendants and cases, all finally resulted. */
+        @Test
+        void evaluate_severalCasesNoneDvMarked_should_return_no_issue() {
+            final DraftValidationRequest req = request(
+                    List.of(defendant(DEF_1, "Alex", "Smith", null), defendant("def-2", "Sam", "Jones", null)),
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, null),
+                            offence("off-2", "def-2", CASE_2, 1, List.of("VW"))),
+                    List.of(finalLine("off-1", "FO"), line("off-2", "def-2", "FO", ResultLineDto.CategoryEnum.F)));
+
+            assertThat(issues(dvRule, req)).isEmpty();
+        }
+
+        @Test
+        void evaluate_paddedLowerCaseDvMarker_should_return_one_warning() {
+            final DraftValidationRequest req = singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, List.of(" dv "))), finalLine("off-1", "FO"));
+
+            assertSingleDvWarning(issues(dvRule, req), DEF_1);
+        }
+
+        /** The check keys off the marker type code, never the display label. */
+        @Test
+        void evaluate_dvDisplayLabelInsteadOfCode_should_return_no_issue() {
+            final DraftValidationRequest req = singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, List.of("Domestic Violence"))),
+                    finalLine("off-1", "FO"));
+
+            assertThat(issues(dvRule, req)).isEmpty();
+        }
+
+        /** "Whatever results have been entered": final, excluded and interim results on an unmarked case. */
+        @ParameterizedTest(name = "unmarked case resulted {0} → no issue")
+        @ValueSource(strings = {"FO", "IMP", "COEW", "WDRN", "DISM", "RI"})
+        void evaluate_unmarkedCaseWhateverResult_should_return_no_issue(final String result) {
+            final ResultLineDto.CategoryEnum category = "RI".equals(result)
+                    ? ResultLineDto.CategoryEnum.I : ResultLineDto.CategoryEnum.F;
+            final DraftValidationRequest req = singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, List.of("VW"))),
+                    line("off-1", DEF_1, result, category));
+
+            assertThat(issues(dvRule, req)).isEmpty();
+        }
+
+        /** Another marker alongside DV does not prevent the match. */
+        @ParameterizedTest(name = "markers {0} → warning")
+        @ValueSource(strings = {"VW,DV", "DV,VW", "YC,VW,DV"})
+        void evaluate_dvAlongsideOtherMarkers_should_return_one_warning(final String markers) {
+            final DraftValidationRequest req = singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, List.of(markers.split(",")))),
+                    finalLine("off-1", "FO"));
+
+            assertSingleDvWarning(issues(dvRule, req), DEF_1);
+        }
+
+        @ParameterizedTest(name = "DV marker form \"{0}\" → warning")
+        @ValueSource(strings = {"DV", "dv", "Dv", " DV", "DV ", " dv "})
+        void evaluate_eachDvMarkerForm_should_return_one_warning(final String marker) {
+            final DraftValidationRequest req = singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, List.of(marker))), finalLine("off-1", "FO"));
+
+            assertSingleDvWarning(issues(dvRule, req), DEF_1);
+        }
+
+        @ParameterizedTest(name = "non-DV marker \"{0}\" → no issue")
+        @ValueSource(strings = {"VW", "YC", "DVX", "XDV", "D V", "", " ", "Domestic Violence"})
+        void evaluate_eachNonDvMarker_should_return_no_issue(final String marker) {
+            final DraftValidationRequest req = singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, List.of(marker))), finalLine("off-1", "FO"));
 
             assertThat(issues(dvRule, req)).isEmpty();
         }
@@ -281,6 +443,33 @@ class DomesticViolenceFodaRuleScenarioTest {
             assertThat(result).hasSize(2).allSatisfy(i -> assertThat(i.getRuleId()).isEqualTo(RULE_ID));
             assertThat(defendantIds(result)).containsExactlyInAnyOrder("def-1a", "def-1b");
         }
+
+        /**
+         * Same per-case defendant id on two qualifying DV cases: one warning per case, both naming that id
+         * (warnings are not de-duplicated by defendant).
+         */
+        @Test
+        void evaluate_sameDefendantIdTwoQualifyingDvCases_should_warn_once_per_case() {
+            final DraftValidationRequest req = singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV), offence("off-2", DEF_1, CASE_2, 1, DV)),
+                    finalLine("off-1", "FO"), finalLine("off-2", "FO"));
+
+            final List<ValidationIssue> result = issues(dvRule, req);
+
+            assertThat(result).hasSize(2).allSatisfy(i -> assertThat(i.getRuleId()).isEqualTo(RULE_ID));
+            assertThat(defendantIds(result)).containsExactly(DEF_1, DEF_1);
+        }
+
+        /** Same per-case defendant id on two DV cases, FODA on CASE_2 only: CASE_1 still warns. */
+        @Test
+        void evaluate_sameDefendantIdTwoDvCasesFodaOnOne_should_warn_for_case_without_foda_only() {
+            final DraftValidationRequest req = singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV), offence("off-2", DEF_1, CASE_2, 1, DV)),
+                    finalLine("off-1", "FO"), finalLine("off-2", "FO"),
+                    line("off-2", DEF_1, "FODA", ResultLineDto.CategoryEnum.A));
+
+            assertSingleDvWarning(issues(dvRule, req), DEF_1);
+        }
     }
 
     @Nested
@@ -288,7 +477,7 @@ class DomesticViolenceFodaRuleScenarioTest {
     class Ac8NonBlocking {
 
         @Test
-        void evaluate_qualifyingRequest_should_return_warning_only_never_error() {
+        void evaluate_qualifyingRequest_should_raise_warning_severity_only() {
             assertThat(issues(dvRule, ac1Request()))
                     .isNotEmpty()
                     .allSatisfy(i -> assertThat(i.getSeverity()).isEqualTo(ValidationIssue.SeverityEnum.WARNING));
@@ -330,7 +519,8 @@ class DomesticViolenceFodaRuleScenarioTest {
                 assertThat(issue.getAffectedOffences())
                         .extracting(AffectedOffence::getOffenceId).containsExactly("off-1");
             });
-            assertThat(dv.getFirst()).isNotSameAs(conv.getFirst());
+            assertThat(dv.getFirst().getRuleId()).isNotEqualTo(conv.getFirst().getRuleId());
+            assertThat(dv.getFirst().getValidationLevel()).isNotEqualTo(conv.getFirst().getValidationLevel());
         }
 
         @Test

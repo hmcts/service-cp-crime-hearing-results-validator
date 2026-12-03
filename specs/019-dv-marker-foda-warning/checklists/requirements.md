@@ -37,3 +37,6 @@
 
 - 2026-11-25: re-validated after adding Delivery & Test Coverage Requirements (DR-001..DR-006) and re-checking AC1–AC9 against the Jira PDF. All items still pass. DR-00x deliberately name test levels and repo docs; they are delivery requirements, not functional ones.
 - 2026-12-01: re-validated against Jira v2 (only change: `DNULL` added as 25th excluded code). Spec updated (excluded list, DR-002/DR-003 counts, clarification session, assumptions, dependency). All items pass; no [NEEDS CLARIFICATION] markers.
+- 2026-12-03: re-validated against Jira v2 after PR #345 review. Spec updated with four clarified edge cases (co-defendant FODA does not suppress; same defendant id on two cases evaluated per case; null-category line is not final; `I`+`F` on one offence is final and warns). All items pass; no [NEEDS CLARIFICATION] markers.
+- 2026-12-03 (second pass): fresh clause-by-clause re-check against Jira v2 — no drift; all items pass; no [NEEDS CLARIFICATION] markers.
+- 2026-12-04 (third pass): fresh re-check against Jira v2 — no functional drift; SC-001 now names the `.http` level (aligned with DR-001). All items pass; no [NEEDS CLARIFICATION] markers.

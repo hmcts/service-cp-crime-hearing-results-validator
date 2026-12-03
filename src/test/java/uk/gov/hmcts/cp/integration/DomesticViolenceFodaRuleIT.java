@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -178,6 +179,22 @@ class DomesticViolenceFodaRuleIT extends IntegrationTestBase {
                     .andExpect(jsonPath(DV_WARNINGS + ".affectedDefendants[0].defendantId", contains("def-1")))
                     .andExpect(jsonPath(DV_ERRORS, empty()));
         }
+
+        @Test
+        void validate_allExcludedCodesPlusOneSubstantive_should_return_single_warning() throws Exception {
+            final List<String> offences = new ArrayList<>();
+            final List<String> lines = new ArrayList<>();
+            for (int i = 0; i < EXCLUDED_CODES.size(); i++) {
+                offences.add(offence("off-" + i, "def-1", CASE_1, i + 1, DV));
+                lines.add(line("off-" + i, "def-1", EXCLUDED_CODES.get(i), "F"));
+            }
+            offences.add(offence("off-25", "def-1", CASE_1, 26, DV));
+            lines.add(line("off-25", "def-1", "FO", "F"));
+
+            validate(body("h-ac2-all", List.of(DEF_1_JSON), offences, lines))
+                    .andExpect(jsonPath(DV_WARNINGS, hasSize(1)))
+                    .andExpect(jsonPath(DV_WARNINGS + ".affectedDefendants[*].defendantId", contains("def-1")));
+        }
     }
 
     @Nested
@@ -209,6 +226,14 @@ class DomesticViolenceFodaRuleIT extends IntegrationTestBase {
     @DisplayName("AC3 – no warning when any offence lacks a final result")
     class Ac3NotAllFinal {
 
+        /** An offence whose only line is a non-FODA ancillary (category A) result is not finally resulted. */
+        @Test
+        void validate_secondOffenceAncillaryOnly_should_not_warn() throws Exception {
+            expectNoDvIssue(body("h-ac3-anc", List.of(DEF_1_JSON),
+                    List.of(offence("off-1", "def-1", CASE_1, 1, DV), offence("off-2", "def-1", CASE_1, 2, DV)),
+                    List.of(line("off-1", "def-1", "FO", "F"), line("off-2", "def-1", "COSTS", "A"))));
+        }
+
         @Test
         void validate_secondOffenceInterim_should_not_warn() throws Exception {
             expectNoDvIssue(body("h-ac3a", List.of(DEF_1_JSON),
@@ -225,11 +250,49 @@ class DomesticViolenceFodaRuleIT extends IntegrationTestBase {
                             offence("off-2", "def-1", CASE_1, 2, DV)),
                     List.of(line("off-1", "def-1", "FO", "F"))));
         }
+
+        /** "Whatever results are on the other offences": the offence without a final result alone decides. */
+        @ParameterizedTest(name = "other offence {0} (F), second offence interim → no warning")
+        @ValueSource(strings = {"FO", "IMP", "COEW", "WDRN", "DISM"})
+        void validate_interimOffenceWhateverOtherFinalResult_should_not_warn(final String otherResult)
+                throws Exception {
+            expectNoDvIssue(body("h-ac3e-" + otherResult, List.of(DEF_1_JSON),
+                    List.of(offence("off-1", "def-1", CASE_1, 1, DV),
+                            offence("off-2", "def-1", CASE_1, 2, DV)),
+                    List.of(line("off-1", "def-1", otherResult, "F"),
+                            line("off-2", "def-1", "RI", "I"))));
+        }
+
+        @Test
+        void validate_nullCategoryLineOnly_should_not_warn() throws Exception {
+            expectNoDvIssue(singleOffence("h-ac3c", """
+                    {"resultLineId": "rl-off-1-FO", "shortCode": "FO", "category": null,
+                     "label": "FO", "defendantId": "def-1", "offenceId": "off-1"}"""));
+        }
+
+        /** Interpretation lock-in: an interim line alongside a final line on the same offence still warns. */
+        @Test
+        void validate_interimAndFinalOnSameOffence_should_warn() throws Exception {
+            validate(singleOffence("h-ac3d",
+                    line("off-1", "def-1", "RI", "I"),
+                    line("off-1", "def-1", "FO", "F")))
+                    .andExpect(jsonPath(DV_WARNINGS, hasSize(1)))
+                    .andExpect(jsonPath(DV_WARNINGS + ".affectedDefendants[*].defendantId", contains("def-1")));
+        }
     }
 
     @Nested
     @DisplayName("AC4 – no warning when every final result is excluded")
     class Ac4AllExcluded {
+
+        /** A final line with a blank short code is not a substantive outcome; padded excluded codes still match. */
+        @ParameterizedTest(name = "excluded WDRN + final line with code {0} → no DR-DV-018")
+        @ValueSource(strings = {"", " ", " DNULL "})
+        void validate_excludedPlusBlankOrPaddedCode_should_not_warn(final String code) throws Exception {
+            expectNoDvIssue(singleOffence("h-ac4-blank-" + code.trim(),
+                    line("off-1", "def-1", "WDRN", "F"),
+                    line("off-1", "def-1", code, "F").replace("rl-off-1-" + code, "rl-off-1-x" + code.trim())));
+        }
 
         @Test
         void validate_allExcluded_should_not_warn() throws Exception {
@@ -263,6 +326,12 @@ class DomesticViolenceFodaRuleIT extends IntegrationTestBase {
     class Ac5FodaPresent {
 
         @Test
+        void validate_paddedFoda_should_not_warn() throws Exception {
+            expectNoDvIssue(singleOffence("h-ac5-padded",
+                    line("off-1", "def-1", "FO", "F"), line("off-1", "def-1", " foda ", "A")));
+        }
+
+        @Test
         void validate_fodaOnSecondOffence_should_not_warn() throws Exception {
             expectNoDvIssue(body("h-ac5", List.of(DEF_1_JSON),
                     List.of(offence("off-1", "def-1", CASE_1, 1, DV),
@@ -271,11 +340,45 @@ class DomesticViolenceFodaRuleIT extends IntegrationTestBase {
                             line("off-2", "def-1", "FO", "F"),
                             line("off-2", "def-1", "FODA", "A"))));
         }
+
+        /** FODA on a co-defendant's offence in the same DV case suppresses only the co-defendant. */
+        @Test
+        void validate_fodaOnCoDefendantOffenceInSameCase_should_warn_only_for_defendant_without_foda()
+                throws Exception {
+            validate(body("h-ac5b",
+                    List.of(DEF_1_JSON, defendant("def-2", "Sam", "Jones", null)),
+                    List.of(offence("off-1", "def-1", CASE_1, 1, DV),
+                            offence("off-2", "def-2", CASE_1, 2, DV)),
+                    List.of(line("off-1", "def-1", "FO", "F"),
+                            line("off-2", "def-2", "FO", "F"),
+                            line("off-2", "def-2", "FODA", "A"))))
+                    .andExpect(jsonPath(DV_WARNINGS, hasSize(1)))
+                    .andExpect(jsonPath(DV_WARNINGS + ".affectedDefendants[*].defendantId", contains("def-1")));
+        }
     }
 
     @Nested
     @DisplayName("AC6 – no warning without the Domestic Violence marker")
     class Ac6NoDvMarker {
+
+        /** "Whatever results have been entered" on a case without the DV marker. */
+        @ParameterizedTest(name = "unmarked case resulted {0} → no DR-DV-018")
+        @ValueSource(strings = {"FO", "IMP", "COEW", "WDRN", "DISM", "RI"})
+        void validate_unmarkedCaseWhateverResult_should_not_warn(final String result) throws Exception {
+            expectNoDvIssue(body("h-ac6-any-" + result, List.of(DEF_1_JSON),
+                    List.of(offence("off-1", "def-1", CASE_1, 1, "[\"VW\"]")),
+                    List.of(line("off-1", "def-1", result, "RI".equals(result) ? "I" : "F"))));
+        }
+
+        /** Another marker alongside DV does not prevent the match. */
+        @Test
+        void validate_dvAlongsideOtherMarker_should_warn() throws Exception {
+            validate(body("h-ac6-multi", List.of(DEF_1_JSON),
+                    List.of(offence("off-1", "def-1", CASE_1, 1, "[\"VW\", \"DV\"]")),
+                    List.of(line("off-1", "def-1", "FO", "F"))))
+                    .andExpect(jsonPath(DV_WARNINGS, hasSize(1)))
+                    .andExpect(jsonPath(DV_WARNINGS + ".affectedDefendants[*].defendantId", contains("def-1")));
+        }
 
         @Test
         void validate_noMarkers_should_not_warn() throws Exception {
@@ -290,6 +393,34 @@ class DomesticViolenceFodaRuleIT extends IntegrationTestBase {
                     List.of(offence("off-1", "def-1", CASE_1, 1, "[\"VW\"]")),
                     List.of(line("off-1", "def-1", "FO", "F"))));
         }
+
+        /** "No case in the hearing has the DV marker": several defendants and cases, all finally resulted. */
+        @Test
+        void validate_severalCasesNoneDvMarked_should_not_warn() throws Exception {
+            expectNoDvIssue(body("h-ac6e",
+                    List.of(DEF_1_JSON, defendant("def-2", "Sam", "Jones", null)),
+                    List.of(offence("off-1", "def-1", CASE_1, 1, NO_MARKERS),
+                            offence("off-2", "def-2", CASE_2, 1, "[\"VW\"]")),
+                    List.of(line("off-1", "def-1", "FO", "F"),
+                            line("off-2", "def-2", "FO", "F"))));
+        }
+
+        @Test
+        void validate_paddedLowerCaseDvMarker_should_warn() throws Exception {
+            validate(body("h-ac6c", List.of(DEF_1_JSON),
+                    List.of(offence("off-1", "def-1", CASE_1, 1, "[\" dv \"]")),
+                    List.of(line("off-1", "def-1", "FO", "F"))))
+                    .andExpect(jsonPath(DV_WARNINGS, hasSize(1)))
+                    .andExpect(jsonPath(DV_WARNINGS + ".affectedDefendants[*].defendantId", contains("def-1")));
+        }
+
+        /** The check keys off the marker type code, never the display label. */
+        @Test
+        void validate_dvDisplayLabelInsteadOfCode_should_not_warn() throws Exception {
+            expectNoDvIssue(body("h-ac6d", List.of(DEF_1_JSON),
+                    List.of(offence("off-1", "def-1", CASE_1, 1, "[\"Domestic Violence\"]")),
+                    List.of(line("off-1", "def-1", "FO", "F"))));
+        }
     }
 
     // ── US3 ───────────────────────────────────────────────────────────────────
@@ -297,6 +428,32 @@ class DomesticViolenceFodaRuleIT extends IntegrationTestBase {
     @Nested
     @DisplayName("AC7 – evaluated per defendant and per case")
     class Ac7PerDefendantPerCase {
+
+        /** Same per-case defendant id on two qualifying DV cases: one warning per case (not de-duplicated). */
+        @Test
+        void validate_sameDefendantIdTwoQualifyingDvCases_should_warn_once_per_case() throws Exception {
+            validate(body("h-ac7f", List.of(DEF_1_JSON),
+                    List.of(offence("off-1", "def-1", CASE_1, 1, DV),
+                            offence("off-2", "def-1", CASE_2, 1, DV)),
+                    List.of(line("off-1", "def-1", "FO", "F"),
+                            line("off-2", "def-1", "FO", "F"))))
+                    .andExpect(jsonPath(DV_WARNINGS, hasSize(2)))
+                    .andExpect(jsonPath(DV_WARNINGS + ".affectedDefendants[*].defendantId",
+                            contains("def-1", "def-1")));
+        }
+
+        @Test
+        void validate_twoDefendantsSameDvCase_should_warn_for_each() throws Exception {
+            validate(body("h-ac7g",
+                    List.of(DEF_1_JSON, defendant("def-2", "Sam", "Jones", null)),
+                    List.of(offence("off-1", "def-1", CASE_1, 1, DV),
+                            offence("off-2", "def-2", CASE_1, 2, DV)),
+                    List.of(line("off-1", "def-1", "FO", "F"),
+                            line("off-2", "def-2", "IMP", "F"))))
+                    .andExpect(jsonPath(DV_WARNINGS, hasSize(2)))
+                    .andExpect(jsonPath(DV_WARNINGS + ".affectedDefendants[*].defendantId",
+                            containsInAnyOrder("def-1", "def-2")));
+        }
 
         @Test
         void validate_twoDefendantsTwoCases_should_warn_only_qualifying_pair() throws Exception {
@@ -342,6 +499,19 @@ class DomesticViolenceFodaRuleIT extends IntegrationTestBase {
                             containsInAnyOrder("def-1a", "def-1b")));
         }
 
+        /** Same per-case defendant id on two DV cases, FODA on CASE_2 only: CASE_1 still warns. */
+        @Test
+        void validate_sameDefendantIdTwoDvCasesFodaOnOne_should_warn_once() throws Exception {
+            validate(body("h-ac7e", List.of(DEF_1_JSON),
+                    List.of(offence("off-1", "def-1", CASE_1, 1, DV),
+                            offence("off-2", "def-1", CASE_2, 1, DV)),
+                    List.of(line("off-1", "def-1", "FO", "F"),
+                            line("off-2", "def-1", "FO", "F"),
+                            line("off-2", "def-1", "FODA", "A"))))
+                    .andExpect(jsonPath(DV_WARNINGS, hasSize(1)))
+                    .andExpect(jsonPath(DV_WARNINGS + ".affectedDefendants[*].defendantId", contains("def-1")));
+        }
+
         @Test
         void validate_coDefendantMarkerWithDifferentlyFormattedUrn_should_mark_whole_case() throws Exception {
             validate(body("h-ac7d",
@@ -360,6 +530,28 @@ class DomesticViolenceFodaRuleIT extends IntegrationTestBase {
     @Nested
     @DisplayName("AC9 – shown alongside other warnings")
     class Ac9AlongsideOtherWarnings {
+
+        /** DV + defendant-level DR-URG-008 + offence-level DR-CONV-006 in one response, each separate. */
+        @Test
+        void validate_dvWithDefendantAndOffenceLevelWarnings_should_return_all_three() throws Exception {
+            final String combined = body("h-ac9-all", List.of(DEF_1_JSON),
+                    List.of(offence("off-1", "def-1", CASE_1, 1, DV, false)
+                            .replace("\"isConvicted\"", "\"bailStatus\": \"B\", \"isConvicted\"")),
+                    List.of(line("off-1", "def-1", "FO", "F")))
+                    .replace("\"MAGISTRATES\"", "\"CROWN\"");
+
+            validate(combined)
+                    .andExpect(jsonPath("$.isValid", is(true)))
+                    .andExpect(jsonPath("$.warnings", hasSize(3)))
+                    .andExpect(jsonPath(DV_WARNINGS, hasSize(1)))
+                    .andExpect(jsonPath(DV_WARNINGS + ".validationLevel", contains("DEFENDANT")))
+                    .andExpect(jsonPath(DV_WARNINGS + ".affectedDefendants[*].message", contains(EXPECTED_MESSAGE)))
+                    .andExpect(jsonPath(URG_WARNINGS, hasSize(1)))
+                    .andExpect(jsonPath(URG_WARNINGS + ".validationLevel", contains("DEFENDANT")))
+                    .andExpect(jsonPath(CONV_WARNINGS, hasSize(1)))
+                    .andExpect(jsonPath(CONV_WARNINGS + ".validationLevel", contains("OFFENCE")))
+                    .andExpect(jsonPath(CONV_WARNINGS + ".affectedOffences[*].offenceId", contains("off-1")));
+        }
 
         @Test
         void validate_unconvictedSentencedOffence_should_return_dv_and_conv_warnings() throws Exception {
@@ -386,6 +578,7 @@ class DomesticViolenceFodaRuleIT extends IntegrationTestBase {
 
             validate(crownConditionalBail)
                     .andExpect(jsonPath("$.isValid", is(true)))
+                    .andExpect(jsonPath("$.warnings", hasSize(2)))
                     .andExpect(jsonPath(DV_WARNINGS, hasSize(1)))
                     .andExpect(jsonPath(DV_WARNINGS + ".validationLevel", contains("DEFENDANT")))
                     .andExpect(jsonPath(DV_WARNINGS + ".affectedDefendants[*].defendantId", contains("def-1")))

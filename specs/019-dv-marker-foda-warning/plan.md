@@ -1,6 +1,6 @@
 # Implementation Plan: DR-DV-018 Domestic Violence Case Marker Without FODA – Warning
 
-**Branch**: `dev/CRA-383` | **Date**: 2026-11-24 (refreshed 2026-12-01 for Jira v2) | **Spec**: [spec.md](spec.md)
+**Branch**: `dev/CRA-383` | **Date**: 2026-11-24 (refreshed 2026-12-01 for Jira v2; re-audited 2026-12-04) | **Spec**: [spec.md](spec.md)
 **Input**: Feature specification from `specs/019-dv-marker-foda-warning/spec.md`
 
 ## Summary
@@ -208,3 +208,98 @@ No new design — config + test-oracle change only:
 | Upstream | `api-hearing-results-validator = "27.02.CRA-383"` (released) |
 
 Constitution re-check: unchanged — all PASS (YAML-first config change, Principle I).
+
+### Refresh 2026-12-03 — PR #345 review + four-level re-check
+
+Jira v2 re-read: no functional drift. The spec session 2026-12-03 pinned four edge cases raised in review
+(no production-code change — the preprocessor already behaves this way; tests lock the interpretation):
+
+| # | Edge case (spec) | AC | Expected |
+|---|------------------|----|----------|
+| E1 | FODA only on a **co-defendant's** offence on the same DV case | AC5 | warning for the defendant without FODA only |
+| E2 | Same per-case defendant id on two DV cases, FODA on one case only | AC7 | one warning (the case without FODA) |
+| E3 | DV marker as padded/lower-case code `" dv "` | AC6 | warning |
+| E4 | DV marker given as display label `"Domestic Violence"` | AC6 | no warning |
+| E5 | Offence whose only result line has no category | AC3 | no warning |
+| E6 | Offence with both an `I` and an `F` line | AC3 / AC1 | warning (offence is final) |
+
+Fresh four-level inventory (before this refresh):
+
+| Edge | Unit preprocessor | Unit scenario | IT | API live | `.http` |
+|------|-------------------|---------------|----|----------|---------|
+| E1 | ✔ | ✔ | ✔ | ✘ | ✘ |
+| E2 | ✔ | ✔ | ✔ | ✘ | ✘ |
+| E3 | ✔ (`@ValueSource`) | ✘ | ✔ | ✘ | ✘ |
+| E4 | ✔ (`@ValueSource`) | ✘ | ✔ | ✘ | ✘ |
+| E5 | ✔ | ✔ | ✔ | ✘ | ✘ |
+| E6 | ✔ | ✔ | ✔ | ✘ | ✘ |
+
+Plan: close every ✘ — scenario test gains E3/E4; `DomesticViolenceFodaApiHttpLiveTest` and `CRA-383.http`
+gain E1–E6. No production, YAML, SQL or contract change. Re-verify README (15 rules / 15 preprocessors,
+DR-DV-018 row), CHANGELOG entry, and JaCoCo 100% line/branch on `DomesticViolenceFodaPreprocessor` /
+`DomesticViolenceFodaContext`.
+
+Constitution re-check: unchanged — all PASS (test-only refresh; Principle VIII satisfied as tests pin
+existing behaviour and are each seen to fail under a targeted mutation of the preprocessor).
+
+### Refresh 2026-12-03 (second pass) — independent AC audit
+
+An independent read-only audit (Jira v2 PDF vs code, no reliance on these spec artifacts) confirmed: YAML holds
+the 25 Jira codes in Jira order; wording verbatim; all four condition clauses implemented; every AC has at least
+one test at unit / IT / API / `.http`. Partial-coverage gaps to close (test-only; no production/YAML/SQL change):
+
+| # | Gap | AC | Levels to add |
+|---|-----|----|---------------|
+| G1 | DR-URG-008 co-trigger tests don't assert total warnings == 2 (other rules could also fire unnoticed) | AC9 | IT, API |
+| G2 | "whatever results are on the other offences" only tested with `FO` on the other offence | AC3 | unit scenario (`@ValueSource`), IT (`@ValueSource`), API (`@ValueSource`), `.http` (one extra request) |
+| G3 | "no case in the hearing has the DV marker" only covered indirectly (AC7b) | AC6 | unit scenario, IT, API, `.http` |
+| G4 | FODA code forms parameterised only at preprocessor level | AC5 | unit scenario `@ValueSource` |
+| G5 | `.http` AC2-all (25 excluded + `FO` in one request) has no IT/API counterpart | AC2 | IT, API |
+
+Out of scope (unchanged): placement above the first offence and Welsh wording — UI-owned (spec Assumptions);
+AC9 at unit level runs the two rules separately (research decision, IT/API assert the combined response);
+inbound `shortCode` trimming — shared helper, separate ticket.
+
+Constitution re-check: all PASS (test-only; Principle VIII via mutation verification of the new tests).
+
+### Refresh 2026-12-04 — third fresh four-level audit (user request)
+
+Four independent read-only audits (unit / IT / live API / `.http`), each judged against the Jira v2 text only,
+confirmed every AC1–AC9 is covered at all four levels, the YAML holds the 25 Jira codes in Jira order, and the
+wording is verbatim. No production, YAML, SQL or contract change. Remaining test-only gaps:
+
+| # | Gap | AC | Levels to add |
+|---|-----|----|---------------|
+| H1 | Scenario test iterates excluded codes via `@MethodSource` (derived), not a literal `@ValueSource` (DR-002) | AC2/AC4 | unit scenario |
+| H2 | Scenario test `isNotSameAs` assertion always passes; "never error" test does not check non-blocking | AC8/AC9 | unit scenario |
+| H3 | AC9 never combined through the aggregator at unit level, and no request carries DV + defendant-level + offence-level warnings together | AC9 | unit (`DefaultValidationService` with real rules), IT, API, `.http` |
+| H4 | AC6 "whatever results" only exercised with `FO` on a non-DV case | AC6 | unit scenario, IT, API (`@ValueSource`) |
+| H5 | DV marker alongside another marker (`["VW","DV"]`) not tested | AC6 | unit scenario, IT, API, `.http` |
+| H6 | Offence with only a non-FODA ancillary (`A`) line is not finally resulted | AC3 | unit scenario, IT, API |
+| H7 | Same `defendantId` on two **qualifying** DV cases → one warning per case (engine does not dedupe warnings) | AC7 | unit scenario, IT, API, `.http` |
+| H8 | Two different defendants on the same DV case both warned | AC7 | IT, API |
+| H9 | `.http` has no response handlers — expectations only in titles | all | `.http` (`client.test` per request) |
+| H10 | No live test reads the DR-DV-018 rule detail (severity WARNING, priority 19000, enabled) | AC8 | API |
+
+Confirmed unchanged (all four auditors flagged, already decided 2026-12-03): an offence with both `I` and `F`
+lines satisfies warning-condition clause 2 ("has a final result") and warns; AC3 applies only where an offence has
+no `F` line.
+
+Constitution re-check: all PASS (test-only; Principle VIII — new tests pin existing behaviour and are each seen to
+fail under a targeted mutation of the preprocessor/YAML).
+
+### Refresh 2026-12-04 (second pass) — final code review follow-ups
+
+Final `/code-review` against Jira v2 (items 3–8; items 1–2, dependency pin and Flyway number, kept as-is by user):
+
+| Item | Decision | Change |
+|------|----------|--------|
+| 3 F line with blank short code counted as substantive | Fix | `isSubstantive`: needs a non-blank, non-excluded code |
+| 4 markers sent as labels silently never match | No change | Caller contract (BFF sends `markerTypeCode`) |
+| 5 DV case without `caseUrn` never warns | No change (user: DV cases always have a URN) | — |
+| 6 same `defendantId` on two DV cases → indistinguishable warnings | No change | Needs response-contract change; per-case ids make it unreachable |
+| 7 `I`+`F` offence warns | No change | Decided 2026-12-03; BA sign-off |
+| 8 result-line short code not trimmed | Fix | `PreprocessorHelper.upperOrNull` trims, blank → `null` (shared, all rules) |
+
+Constitution re-check: all PASS (Principle I — YAML unchanged; VIII — helper and rule tests red before the fix / under mutation).
+

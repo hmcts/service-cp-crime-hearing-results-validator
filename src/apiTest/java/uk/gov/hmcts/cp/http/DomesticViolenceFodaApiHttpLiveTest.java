@@ -10,6 +10,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -35,8 +36,11 @@ class DomesticViolenceFodaApiHttpLiveTest {
     private static final String URG_RULE_ID = "DR-URG-008";
 
     /** Jira excluded (non-substantive) category F short codes. */
+    private static final String WITHDRAWN = "WDRN";
+    private static final String DISMISSED = "DISM";
+    private static final String OFF_PREFIX = "off-";
     private static final List<String> EXCLUDED_CODES = List.of(
-            "WDRN", "WDRNOFF", "DISM", "DINE", "DINI", "DISCH", "DISC", "CTROF", "IREMFILE",
+            WITHDRAWN, "WDRNOFF", DISMISSED, "DINE", "DINI", "DISCH", "DISC", "CTROF", "IREMFILE",
             "ERR", "ERRF", "DHD", "ONI", "DCS", "DCCFSA", "DCCFSTA", "CQUASH", "IQUASH",
             "RESTRAO", "STAYP", "RBBH", "SOCOR", "PDW", "RBBO", "DNULL");
     private static final String WARNINGS = "warnings";
@@ -63,6 +67,10 @@ class DomesticViolenceFodaApiHttpLiveTest {
             "{\"defendantId\": \"def-1\", \"firstName\": \"Alex\", \"lastName\": \"Smith\"}";
     private static final String FINAL = "F";
     private static final String SUBSTANTIVE = "FO";
+    private static final String INTERIM_CODE = "RI";
+    private static final String INTERIM = "I";
+    private static final String FODA = "FODA";
+    private static final String ANCILLARY = "A";
 
     private static final String EXPECTED_MESSAGE =
             "This case has a Domestic Violence case marker. Before sharing, check whether "
@@ -94,7 +102,7 @@ class DomesticViolenceFodaApiHttpLiveTest {
     void ac2_mixed_excluded_and_substantive_should_return_warning() throws Exception {
         final JsonNode json = postValidate(body("h-api-dv-ac2", List.of(DEF_1_JSON),
                 List.of(offence(OFF_1, DEF_1, CASE_1, 1, DV), offence(OFF_2, DEF_1, CASE_1, 2, DV)),
-                List.of(line(OFF_1, DEF_1, "WDRN", FINAL), line(OFF_2, DEF_1, SUBSTANTIVE, FINAL))));
+                List.of(line(OFF_1, DEF_1, WITHDRAWN, FINAL), line(OFF_2, DEF_1, SUBSTANTIVE, FINAL))));
 
         assertThat(defendantIds(issuesByRuleId(json, WARNINGS, RULE_ID))).containsExactly(DEF_1);
     }
@@ -115,12 +123,39 @@ class DomesticViolenceFodaApiHttpLiveTest {
         assertThat(issuesByRuleId(json, ERRORS, RULE_ID)).isEmpty();
     }
 
+    /** AC2: all 25 excluded codes (one per offence) plus one substantive offence → one warning. */
+    @Test
+    void ac2_all_excluded_codes_plus_one_substantive_should_return_warning() throws Exception {
+        final List<String> offences = new ArrayList<>();
+        final List<String> lines = new ArrayList<>();
+        for (int i = 0; i < EXCLUDED_CODES.size(); i++) {
+            offences.add(offence(OFF_PREFIX + i, DEF_1, CASE_1, i + 1, DV));
+            lines.add(line(OFF_PREFIX + i, DEF_1, EXCLUDED_CODES.get(i), FINAL));
+        }
+        offences.add(offence("off-25", DEF_1, CASE_1, 26, DV));
+        lines.add(line("off-25", DEF_1, SUBSTANTIVE, FINAL));
+
+        final JsonNode json = postValidate(body("h-api-dv-ac2-all", List.of(DEF_1_JSON), offences, lines));
+
+        assertThat(defendantIds(issuesByRuleId(json, WARNINGS, RULE_ID))).containsExactly(DEF_1);
+    }
+
+    /** AC3: "whatever results are on the other offences" — the offence without a final result alone decides. */
+    @ParameterizedTest(name = "AC3 other offence {0} (F), second offence interim → no warning")
+    @ValueSource(strings = {"FO", "IMP", "COEW", WITHDRAWN, DISMISSED})
+    void ac3_interim_offence_whatever_other_final_result_should_not_return_warning(final String otherResult)
+            throws Exception {
+        assertNoDvIssue(postValidate(body("h-api-dv-ac3e-" + otherResult, List.of(DEF_1_JSON),
+                List.of(offence(OFF_1, DEF_1, CASE_1, 1, DV), offence(OFF_2, DEF_1, CASE_1, 2, DV)),
+                List.of(line(OFF_1, DEF_1, otherResult, FINAL), line(OFF_2, DEF_1, INTERIM_CODE, INTERIM)))));
+    }
+
     /** AC3: an offence with only an interim result → no warning. */
     @Test
     void ac3_interim_offence_should_not_return_warning() throws Exception {
         assertNoDvIssue(postValidate(body("h-api-dv-ac3a", List.of(DEF_1_JSON),
                 List.of(offence(OFF_1, DEF_1, CASE_1, 1, DV), offence(OFF_2, DEF_1, CASE_1, 2, DV)),
-                List.of(line(OFF_1, DEF_1, SUBSTANTIVE, FINAL), line(OFF_2, DEF_1, "RI", "I")))));
+                List.of(line(OFF_1, DEF_1, SUBSTANTIVE, FINAL), line(OFF_2, DEF_1, INTERIM_CODE, INTERIM)))));
     }
 
     /** AC3: an offence with no result → no warning. */
@@ -131,12 +166,29 @@ class DomesticViolenceFodaApiHttpLiveTest {
                 List.of(line(OFF_1, DEF_1, SUBSTANTIVE, FINAL)))));
     }
 
+    /** AC3: an offence whose only result line has no category is not finally resulted → no warning. */
+    @Test
+    void ac3_null_category_line_should_not_return_warning() throws Exception {
+        assertNoDvIssue(postValidate(singleOffence("h-api-dv-ac3c", """
+                {"resultLineId": "rl-off-1-FO", "shortCode": "FO", "category": null,
+                 "label": "FO", "defendantId": "def-1", "offenceId": "off-1"}""")));
+    }
+
+    /** AC3/AC1: an interim line alongside a final line on the same offence still counts as final → warning. */
+    @Test
+    void ac3_interim_and_final_on_same_offence_should_return_warning() throws Exception {
+        final JsonNode json = postValidate(singleOffence("h-api-dv-ac3d",
+                line(OFF_1, DEF_1, INTERIM_CODE, INTERIM), line(OFF_1, DEF_1, SUBSTANTIVE, FINAL)));
+
+        assertThat(defendantIds(issuesByRuleId(json, WARNINGS, RULE_ID))).containsExactly(DEF_1);
+    }
+
     /** AC4: every final result is excluded → no warning. */
     @Test
     void ac4_all_excluded_should_not_return_warning() throws Exception {
         assertNoDvIssue(postValidate(body("h-api-dv-ac4", List.of(DEF_1_JSON),
                 List.of(offence(OFF_1, DEF_1, CASE_1, 1, DV), offence(OFF_2, DEF_1, CASE_1, 2, DV)),
-                List.of(line(OFF_1, DEF_1, "WDRN", FINAL), line(OFF_2, DEF_1, "DISM", FINAL)))));
+                List.of(line(OFF_1, DEF_1, WITHDRAWN, FINAL), line(OFF_2, DEF_1, DISMISSED, FINAL)))));
     }
 
     /** AC4: each excluded code as the only final result → no warning. */
@@ -152,8 +204,8 @@ class DomesticViolenceFodaApiHttpLiveTest {
         final List<String> offences = new ArrayList<>();
         final List<String> lines = new ArrayList<>();
         for (int i = 0; i < EXCLUDED_CODES.size(); i++) {
-            offences.add(offence("off-" + i, DEF_1, CASE_1, i + 1, DV));
-            lines.add(line("off-" + i, DEF_1, EXCLUDED_CODES.get(i), FINAL));
+            offences.add(offence(OFF_PREFIX + i, DEF_1, CASE_1, i + 1, DV));
+            lines.add(line(OFF_PREFIX + i, DEF_1, EXCLUDED_CODES.get(i), FINAL));
         }
         assertNoDvIssue(postValidate(body("h-api-dv-ac4-all", List.of(DEF_1_JSON), offences, lines)));
     }
@@ -164,7 +216,46 @@ class DomesticViolenceFodaApiHttpLiveTest {
         assertNoDvIssue(postValidate(body("h-api-dv-ac5", List.of(DEF_1_JSON),
                 List.of(offence(OFF_1, DEF_1, CASE_1, 1, DV), offence(OFF_2, DEF_1, CASE_1, 2, DV)),
                 List.of(line(OFF_1, DEF_1, SUBSTANTIVE, FINAL), line(OFF_2, DEF_1, SUBSTANTIVE, FINAL),
-                        line(OFF_2, DEF_1, "FODA", "A")))));
+                        line(OFF_2, DEF_1, FODA, ANCILLARY)))));
+    }
+
+    /** AC5: FODA only on a co-defendant's offence on the same DV case → warning for the defendant without FODA. */
+    @Test
+    void ac5_foda_on_co_defendant_offence_should_warn_only_defendant_without_foda() throws Exception {
+        final JsonNode json = postValidate(body("h-api-dv-ac5b",
+                List.of(DEF_1_JSON, defendant(DEF_2, null)),
+                List.of(offence(OFF_1, DEF_1, CASE_1, 1, DV), offence(OFF_2, DEF_2, CASE_1, 2, DV)),
+                List.of(line(OFF_1, DEF_1, SUBSTANTIVE, FINAL), line(OFF_2, DEF_2, SUBSTANTIVE, FINAL),
+                        line(OFF_2, DEF_2, FODA, ANCILLARY))));
+
+        assertThat(defendantIds(issuesByRuleId(json, WARNINGS, RULE_ID))).containsExactly(DEF_1);
+    }
+
+    /** AC6: no case in the hearing has the DV marker — several defendants and cases, all final → no warning. */
+    @Test
+    void ac6_several_cases_none_dv_marked_should_not_return_warning() throws Exception {
+        assertNoDvIssue(postValidate(body("h-api-dv-ac6e",
+                List.of(DEF_1_JSON, defendant(DEF_2, null)),
+                List.of(offence(OFF_1, DEF_1, CASE_1, 1, NO_MARKERS), offence(OFF_2, DEF_2, CASE_2, 1, "[\"VW\"]")),
+                List.of(line(OFF_1, DEF_1, SUBSTANTIVE, FINAL), line(OFF_2, DEF_2, SUBSTANTIVE, FINAL)))));
+    }
+
+    /** AC6: DV marker code matched trimmed and case-insensitively → warning. */
+    @Test
+    void ac6_padded_lower_case_dv_marker_should_return_warning() throws Exception {
+        final JsonNode json = postValidate(body("h-api-dv-ac6c", List.of(DEF_1_JSON),
+                List.of(offence(OFF_1, DEF_1, CASE_1, 1, "[\" dv \"]")),
+                List.of(line(OFF_1, DEF_1, SUBSTANTIVE, FINAL))));
+
+        assertThat(defendantIds(issuesByRuleId(json, WARNINGS, RULE_ID))).containsExactly(DEF_1);
+    }
+
+    /** AC6: the check keys off the marker type code, never the display label → no warning. */
+    @Test
+    void ac6_dv_display_label_should_not_return_warning() throws Exception {
+        assertNoDvIssue(postValidate(body("h-api-dv-ac6d", List.of(DEF_1_JSON),
+                List.of(offence(OFF_1, DEF_1, CASE_1, 1, "[\"Domestic Violence\"]")),
+                List.of(line(OFF_1, DEF_1, SUBSTANTIVE, FINAL)))));
     }
 
     /** AC6: no case markers → no warning. */
@@ -192,7 +283,7 @@ class DomesticViolenceFodaApiHttpLiveTest {
                 List.of(offence(OFF_1, DEF_1A, CASE_1, 1, DV), offence(OFF_2, DEF_1B, CASE_2, 1, DV),
                         offence("off-3", DEF_2, CASE_1, 2, DV)),
                 List.of(line(OFF_1, DEF_1A, SUBSTANTIVE, FINAL), line(OFF_2, DEF_1B, SUBSTANTIVE, FINAL),
-                        line(OFF_2, DEF_1B, "FODA", "A"), line("off-3", DEF_2, "RI", "I"))));
+                        line(OFF_2, DEF_1B, FODA, ANCILLARY), line("off-3", DEF_2, INTERIM_CODE, INTERIM))));
 
         assertThat(defendantIds(issuesByRuleId(json, WARNINGS, RULE_ID))).containsExactly(DEF_1A);
     }
@@ -221,13 +312,24 @@ class DomesticViolenceFodaApiHttpLiveTest {
         assertThat(defendantIds(warnings)).containsExactlyInAnyOrder(DEF_1A, DEF_1B);
     }
 
+    /** AC7: same per-case defendant id on two DV cases, FODA on CASE_2 only → one warning (CASE_1). */
+    @Test
+    void ac7_same_defendant_id_two_dv_cases_foda_on_one_should_warn_once() throws Exception {
+        final JsonNode json = postValidate(body("h-api-dv-ac7e", List.of(DEF_1_JSON),
+                List.of(offence(OFF_1, DEF_1, CASE_1, 1, DV), offence(OFF_2, DEF_1, CASE_2, 1, DV)),
+                List.of(line(OFF_1, DEF_1, SUBSTANTIVE, FINAL), line(OFF_2, DEF_1, SUBSTANTIVE, FINAL),
+                        line(OFF_2, DEF_1, FODA, ANCILLARY))));
+
+        assertThat(defendantIds(issuesByRuleId(json, WARNINGS, RULE_ID))).containsExactly(DEF_1);
+    }
+
     /** AC7: co-defendant's DV marker marks the whole case even when the URN is formatted differently. */
     @Test
     void ac7_co_defendant_marker_with_differently_formatted_urn_should_warn() throws Exception {
         final JsonNode json = postValidate(body("h-api-dv-ac7d",
                 List.of(DEF_1_JSON, defendant(DEF_2, null)),
                 List.of(offence(OFF_1, DEF_1, " 32dn1111111 ", 1, NO_MARKERS), offence(OFF_2, DEF_2, CASE_1, 2, DV)),
-                List.of(line(OFF_1, DEF_1, SUBSTANTIVE, FINAL), line(OFF_2, DEF_2, "RI", "I"))));
+                List.of(line(OFF_1, DEF_1, SUBSTANTIVE, FINAL), line(OFF_2, DEF_2, INTERIM_CODE, INTERIM))));
 
         assertThat(defendantIds(issuesByRuleId(json, WARNINGS, RULE_ID))).containsExactly(DEF_1);
     }
@@ -242,7 +344,7 @@ class DomesticViolenceFodaApiHttpLiveTest {
         assertThat(before.get(ERRORS).get(VALIDATION_ISSUES)).isEmpty();
 
         final JsonNode after = postValidate(singleOffence("h-api-dv-ac8",
-                line(OFF_1, DEF_1, SUBSTANTIVE, FINAL), line(OFF_1, DEF_1, "FODA", "A")));
+                line(OFF_1, DEF_1, SUBSTANTIVE, FINAL), line(OFF_1, DEF_1, FODA, ANCILLARY)));
         assertNoDvIssue(after);
     }
 
@@ -277,6 +379,7 @@ class DomesticViolenceFodaApiHttpLiveTest {
         final JsonNode json = postValidate(crownConditionalBail);
 
         assertThat(json.get(IS_VALID).asBoolean()).isTrue();
+        assertThat(json.get(WARNINGS)).hasSize(2);
         final List<JsonNode> dv = issuesByRuleId(json, WARNINGS, RULE_ID);
         final List<JsonNode> urg = issuesByRuleId(json, WARNINGS, URG_RULE_ID);
         assertThat(dv).hasSize(1);
@@ -285,6 +388,111 @@ class DomesticViolenceFodaApiHttpLiveTest {
         assertThat(urg).hasSize(1);
         assertThat(urg.getFirst().get(VALIDATION_LEVEL).asText()).isEqualTo(DEFENDANT_LEVEL);
         assertThat(defendantIds(urg)).containsExactly(DEF_1);
+    }
+
+    /** AC3: an offence whose only line is a non-FODA ancillary (category A) result is not finally resulted. */
+    @Test
+    void ac3_ancillary_only_offence_should_not_return_warning() throws Exception {
+        assertNoDvIssue(postValidate(body("h-api-dv-ac3-anc", List.of(DEF_1_JSON),
+                List.of(offence(OFF_1, DEF_1, CASE_1, 1, DV), offence(OFF_2, DEF_1, CASE_1, 2, DV)),
+                List.of(line(OFF_1, DEF_1, SUBSTANTIVE, FINAL), line(OFF_2, DEF_1, "COSTS", ANCILLARY)))));
+    }
+
+    /** AC6: "whatever results have been entered" on a case without the DV marker → no warning. */
+    @ParameterizedTest(name = "unmarked case resulted {0} → no DR-DV-018")
+    @ValueSource(strings = {SUBSTANTIVE, "IMP", "COEW", WITHDRAWN, DISMISSED, INTERIM_CODE})
+    void ac6_unmarked_case_whatever_result_should_not_return_warning(final String result) throws Exception {
+        assertNoDvIssue(postValidate(body("h-api-dv-ac6-any-" + result, List.of(DEF_1_JSON),
+                List.of(offence(OFF_1, DEF_1, CASE_1, 1, "[\"VW\"]")),
+                List.of(line(OFF_1, DEF_1, result, INTERIM_CODE.equals(result) ? INTERIM : FINAL)))));
+    }
+
+    /** AC6: another marker alongside DV does not prevent the match. */
+    @Test
+    void ac6_dv_alongside_other_marker_should_return_warning() throws Exception {
+        final JsonNode json = postValidate(body("h-api-dv-ac6-multi", List.of(DEF_1_JSON),
+                List.of(offence(OFF_1, DEF_1, CASE_1, 1, "[\"VW\", \"DV\"]")),
+                List.of(line(OFF_1, DEF_1, SUBSTANTIVE, FINAL))));
+
+        assertThat(defendantIds(issuesByRuleId(json, WARNINGS, RULE_ID))).containsExactly(DEF_1);
+    }
+
+    /** AC7: same per-case defendant id on two qualifying DV cases → one warning per case (not de-duplicated). */
+    @Test
+    void ac7_same_defendant_id_two_qualifying_dv_cases_should_warn_once_per_case() throws Exception {
+        final JsonNode json = postValidate(body("h-api-dv-ac7f", List.of(DEF_1_JSON),
+                List.of(offence(OFF_1, DEF_1, CASE_1, 1, DV), offence(OFF_2, DEF_1, CASE_2, 1, DV)),
+                List.of(line(OFF_1, DEF_1, SUBSTANTIVE, FINAL), line(OFF_2, DEF_1, SUBSTANTIVE, FINAL))));
+
+        assertThat(defendantIds(issuesByRuleId(json, WARNINGS, RULE_ID))).containsExactly(DEF_1, DEF_1);
+    }
+
+    /** AC7: two defendants on the same DV case, both qualifying → one warning each. */
+    @Test
+    void ac7_two_defendants_same_dv_case_should_warn_for_each() throws Exception {
+        final JsonNode json = postValidate(body("h-api-dv-ac7g",
+                List.of(DEF_1_JSON, defendant(DEF_2, null)),
+                List.of(offence(OFF_1, DEF_1, CASE_1, 1, DV), offence(OFF_2, DEF_2, CASE_1, 2, DV)),
+                List.of(line(OFF_1, DEF_1, SUBSTANTIVE, FINAL), line(OFF_2, DEF_2, "IMP", FINAL))));
+
+        assertThat(defendantIds(issuesByRuleId(json, WARNINGS, RULE_ID))).containsExactlyInAnyOrder(DEF_1, DEF_2);
+    }
+
+    /** AC8: the rule is served as an enabled WARNING rule at priority 19000 (read-only; never toggled here). */
+    @Test
+    void ac8_rule_detail_should_be_enabled_warning() throws Exception {
+        final HttpHeaders headers = new HttpHeaders();
+        headers.set("CJSCPPUID", "test-user");
+        final ResponseEntity<String> response = http.exchange(
+                baseUrl + "/api/validation/rules/" + RULE_ID, HttpMethod.GET, new HttpEntity<>(headers), String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        final JsonNode json = mapper.readTree(response.getBody());
+        assertThat(json.get("ruleId").asText()).isEqualTo(RULE_ID);
+        assertThat(json.get("severity").asText()).isEqualTo("WARNING");
+        assertThat(json.get("priority").asInt()).isEqualTo(19_000);
+        assertThat(json.get("enabled").asBoolean()).isTrue();
+    }
+
+    /** AC9: DV + defendant-level DR-URG-008 + offence-level DR-CONV-006 in one response, each separate. */
+    @Test
+    void ac9_should_return_alongside_defendant_and_offence_level_warnings_together() throws Exception {
+        final String combined = body("h-api-dv-ac9-all", List.of(DEF_1_JSON),
+                List.of(offence(OFF_1, DEF_1, CASE_1, 1, DV, false)
+                        .replace("\"isConvicted\"", "\"bailStatus\": \"B\", \"isConvicted\"")),
+                List.of(line(OFF_1, DEF_1, SUBSTANTIVE, FINAL)))
+                .replace("\"MAGISTRATES\"", "\"CROWN\"");
+
+        final JsonNode json = postValidate(combined);
+
+        assertThat(json.get(IS_VALID).asBoolean()).isTrue();
+        assertThat(json.get(WARNINGS)).hasSize(3);
+        final List<JsonNode> dv = issuesByRuleId(json, WARNINGS, RULE_ID);
+        assertThat(dv).hasSize(1);
+        assertThat(dv.getFirst().get(VALIDATION_LEVEL).asText()).isEqualTo(DEFENDANT_LEVEL);
+        assertThat(dv.getFirst().get(AFFECTED_DEFENDANTS).get(0).get("message").asText()).isEqualTo(EXPECTED_MESSAGE);
+        final List<JsonNode> urg = issuesByRuleId(json, WARNINGS, URG_RULE_ID);
+        assertThat(urg).hasSize(1);
+        assertThat(urg.getFirst().get(VALIDATION_LEVEL).asText()).isEqualTo(DEFENDANT_LEVEL);
+        final List<JsonNode> conv = issuesByRuleId(json, WARNINGS, CONV_RULE_ID);
+        assertThat(conv).hasSize(1);
+        assertThat(conv.getFirst().get(VALIDATION_LEVEL).asText()).isEqualTo("OFFENCE");
+    }
+
+    /** AC4: a final line with a blank short code is not substantive; padded excluded codes still match. */
+    @ParameterizedTest(name = "excluded WDRN + final line with code {0} → no DR-DV-018")
+    @ValueSource(strings = {"", " ", " DNULL "})
+    void ac4_excluded_plus_blank_or_padded_code_should_not_return_warning(final String code) throws Exception {
+        assertNoDvIssue(postValidate(singleOffence("h-api-dv-ac4-blank-" + code.trim(),
+                line(OFF_1, DEF_1, WITHDRAWN, FINAL),
+                line(OFF_1, DEF_1, code, FINAL).replace("rl-off-1-" + code, "rl-off-1-x" + code.trim()))));
+    }
+
+    /** AC5: a padded FODA code still suppresses. */
+    @Test
+    void ac5_padded_foda_should_not_return_warning() throws Exception {
+        assertNoDvIssue(postValidate(singleOffence("h-api-dv-ac5-padded",
+                line(OFF_1, DEF_1, SUBSTANTIVE, FINAL), line(OFF_1, DEF_1, " foda ", ANCILLARY))));
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────
