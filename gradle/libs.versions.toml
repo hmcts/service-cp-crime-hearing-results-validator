@@ -30,6 +30,9 @@ cp-auth-rules-filter = { module = "uk.gov.hmcts.cp:cp-auth-rules-filter", versio
 cp-audit-filter-springboot = { module = "uk.gov.hmcts.cp:cp-audit-filter-springboot", version.ref = "cp-audit-filter-springboot" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 swagger-core = { module = "io.swagger.core.v3:swagger-core", version.ref = "swagger-core" }
+jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind" }
+jackson-dataformat-yaml = { module = "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml" }
+jackson-datatype-jsr310 = { module = "com.fasterxml.jackson.datatype:jackson-datatype-jsr310" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit-bom" }
 junit-jupiter-engine = { module = "org.junit.jupiter:junit-jupiter-engine" }
 logstash-logback-encoder = { module = "net.logstash.logback:logstash-logback-encoder", version.ref = "logstash-logback-encoder" }
