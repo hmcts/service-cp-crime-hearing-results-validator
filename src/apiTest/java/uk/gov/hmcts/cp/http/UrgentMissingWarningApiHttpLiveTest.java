@@ -13,7 +13,6 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.client.RestTemplate;
 
 /**
  * Live HTTP coverage for DR-URG-008 (urgent result missing warning) against a running service.
@@ -43,7 +42,7 @@ class UrgentMissingWarningApiHttpLiveTest {
                     + " and select \"Bail conditions cancelled\" on one of the offences before sharing.";
 
     private final String baseUrl = System.getProperty("app.baseUrl", "http://localhost:8082");
-    private final RestTemplate http = new RestTemplate();
+    private final LiveHttpClient http = new LiveHttpClient();
     private final ObjectMapper mapper = new ObjectMapper();
 
     /**
