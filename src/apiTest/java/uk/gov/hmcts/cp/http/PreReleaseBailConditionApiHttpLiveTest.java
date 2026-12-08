@@ -15,7 +15,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.HttpClientErrorException;
-import org.springframework.web.client.RestTemplate;
 
 /**
  * Live HTTP coverage for DR-BAIL-015 (pre-release bail conditions on a conditional bail result)
@@ -84,7 +83,7 @@ class PreReleaseBailConditionApiHttpLiveTest {
     private static final String JSON_RULE_ID = "ruleId";
 
     private final String baseUrl = System.getProperty("app.baseUrl", "http://localhost:8082");
-    private final RestTemplate http = new RestTemplate();
+    private final LiveHttpClient http = new LiveHttpClient();
     private final ObjectMapper mapper = new ObjectMapper();
 
     private JsonNode post(final String body) throws Exception {

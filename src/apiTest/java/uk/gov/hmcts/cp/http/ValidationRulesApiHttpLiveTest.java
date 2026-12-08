@@ -20,7 +20,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClientException;
-import org.springframework.web.client.RestTemplate;
 
 /**
  * Live HTTP coverage for the rule metadata endpoints against a running service instance.
@@ -61,7 +60,7 @@ class ValidationRulesApiHttpLiveTest {
     private static final int RULE_COUNT = 16;
 
     private final String baseUrl = System.getProperty("app.baseUrl", "http://localhost:8082");
-    private final RestTemplate http = new RestTemplate(new JdkClientHttpRequestFactory());
+    private final LiveHttpClient http = new LiveHttpClient(new JdkClientHttpRequestFactory());
     private final ObjectMapper mapper = new ObjectMapper();
 
     /**
