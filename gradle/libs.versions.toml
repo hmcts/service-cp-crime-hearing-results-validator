@@ -1,9 +1,9 @@
 [versions]
-api-hearing-results-validator = "26.33"
+api-hearing-results-validator = "26.38"
 spring-boot = "4.1.2"
 spring-dependency-management = "1.1.7"
 ben-manes-versions = "0.67.0"
-cyclonedx-bom = "3.5.1"
+cyclonedx-bom = "3.6.1"
 gradle-git-properties = "4.0.1"
 avast-docker-compose = "0.17.21"
 cp-auth-rules-filter = "1.0.7"
@@ -18,7 +18,7 @@ cel-tools = "0.8.0"
 testcontainers = "1.21.4"
 wiremock = "3.13.2"
 caffeine = "3.3.1"
-gatling = "3.16.0"
+gatling = "3.16.1"
 [libraries]
 micrometer-registry-prometheus = { module = "io.micrometer:micrometer-registry-prometheus" }
 api-hearing-results-validator = { module = "uk.gov.hmcts.cp:api-cp-crime-hearing-results-validator", version.ref = "api-hearing-results-validator" }
