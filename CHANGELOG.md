@@ -10,8 +10,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - **DR-EMON-017** — Electronic monitoring status not updated: raises an ERROR when a final or
   non-exempt interim result is recorded against an EM-flagged offence (`hasActiveElectronicMonitoring
-  = true`) without a continuing EM prompt (`ELMONDET`, `EMREQ`, `EMREQV`, or `EMSO` with
-  `promptValue = "Yes"`) or an `EMONE` ending result. Exempt main results (`NHMC`, `NHCC`, `A`,
+  = true`) without a continuing EM result or an `EMONE` ending result. A continuing result is a
+  "Yes" answer to `ELMONDET`, `EMREQ`, `EMREQV` or `EMSO`; these are Yes/No results whose answer the
+  hearing data only records as the presence of the "Yes" child result line, so callers
+  (cpp-ui-hearing, cpp-context-hearing) send it as a prompt keyed by the short code with
+  `promptValue = "Yes"` / `"No"` (contract:
+  `specs/018-electronic-monitoring-status/contracts/caller-contract.md`). Exempt main results (`NHMC`, `NHCC`, `A`,
   `ADJNN`, `ADJAPP` entered as the offence's main result) and ancillary-only offences are
   resolved without an error. For multi-defendant hearings the page-level error message appends
   "This affects [name]..." naming every affected defendant. Blocks sharing, priority 18000, new

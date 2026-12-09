@@ -11,9 +11,14 @@
 
 ## Finding 2 — Continuing result detection
 
-**Decision**: ELMONDET, EMREQ, EMREQV, EMSO are `promptRef` values on a parent result line. A continuing result exists when `line.getPrompts()` contains a `Prompt` with `promptRef` matching one of those codes (case-sensitive) AND `promptValue.equalsIgnoreCase("Yes")`.  
-**Rationale**: The Prompt model is used for Yes/No and date values alongside a result line. The spec says the parent result "includes" these child results — consistent with prompts being structured data on the parent.  
-**Code reference**: `PreprocessorHelper.hasPromptRef(line, promptRef)` for the promptRef check; extend with promptValue check.
+**Decision**: A continuing result exists when a result line on the offence has a `Prompt` whose `promptRef` is one of ELMONDET, EMREQ, EMREQV, EMSO (case-insensitive) AND `promptValue.equalsIgnoreCase("Yes")`. The callers are responsible for sending that prompt.  
+**How the data actually arrives (confirmed 2026-12-08 against captured requests)**: ELMONDET / EMREQ / EMREQV / EMSO are not prompts in the hearing data. Each is its own result line (e.g. `shortCode: "elmondet"`, category A) with no prompts, and is a "conditional mandatory" Yes/No result: cpp-ui-hearing records "Yes" only by adding the Yes child result line (the child definition with `childOfTrueResponse !== false`, e.g. `nordr` under ELMONDET) and "No" by adding none (`DraftResultBuilderService.toggleConditionalMandatoryChild`). The validator request is a flat list of result lines without parent/child links, so the validator cannot derive the answer itself. Both callers therefore add it as a prompt keyed by the parent's short code on that parent line, e.g. `{"promptRef":"ELMONDET","promptValue":"Yes"}`:
+- **cpp-ui-hearing** (`results-validation.ts`, `buildConditionalMandatoryAnswer`): for every conditional-mandatory line, "Yes" when a non-deleted child line matches the definition's Yes child.
+- **cpp-context-hearing** (`ValidationRequestMapper`, share time): for ELMONDET / EMREQ / EMREQV / EMSO lines, "Yes" when the line has a non-deleted child result line. Assumes none of these definitions adds a child result for "No" (true for ELMONDET; to be confirmed by the BA for the other three).
+
+**Rationale**: Keeps the validator contract simple and rule-agnostic (prompt + value), and puts the parent/child knowledge where it lives (the callers).  
+**Code reference**: `ElectronicMonitoringPreprocessor.hasContinuingEmResult`.  
+**Superseded detail / full caller contract**: see [contracts/caller-contract.md](contracts/caller-contract.md) (revision 2026-12-08).
 
 ## Finding 3 — Ending result (EMONE)
 
@@ -59,3 +64,39 @@ The `PreprocessingDefinition` record does NOT yet have `continuingEmPromptRefs`,
 ## Open Questions Resolved
 
 All questions resolved. No NEEDS CLARIFICATION items remain.
+
+---
+
+## Revision 2026-12-08 — research for the confirmed caller contract
+
+(R1 — how the answer actually arrives — is folded into Finding 2 above.)
+
+## Finding R2 (2026-12-08) — Does the shipped preprocessor already satisfy the contract?
+
+**Decision**: Yes; no production change.  
+**Evidence** (`ElectronicMonitoringPreprocessor`):
+- `hasContinuingEmResult` scans **all** lines of the offence; upper-cases `promptRef` and the configured refs; requires `"Yes".equalsIgnoreCase(promptValue)` → FR-011.
+- `elmondet` lines are category A; with an `RC` (I) or final (F) line the offence is neither exempt nor ancillary-only → FR-011.
+- Lines are grouped per offence (`groupResultsByOffence`) → an answer on another offence never resolves this one.  
+**Gap check**: Not covered by existing tests — `elmondet` line present with no prompt; "No" + `EMONE`; answer on a different offence; lower-case reference / upper-case value; non-Yes values ("true"); mixed No/Yes on one offence; the real captured shapes end to end. These become the new tests.
+
+## Finding R3 (2026-12-08) — Where do the callers get the EM flag?
+
+**Decision (documented, out of scope here)**: Both callers derive `hasActiveElectronicMonitoring` from
+results context `results.get-defendants-tracking-status`: `emStatus == true` and
+`emLastModifiedTime` (UK date) **before** the hearing day — same rule as the Enter Results EM panel
+(`getElectronicMonitoringOffences`). cpp-context-hearing fails open (flag false) if the query fails.
+
+## Finding R4 (2026-12-08) — Fixture data
+
+**Decision**: Use the structure of the captured payloads but anonymise identifiers, names, dates of
+birth and the defendant's mobile number (Principle V — no PII in the repo). Keep short codes,
+categories and line set exactly as captured; add `hasActiveElectronicMonitoring: true` and the
+caller-supplied `ELMONDET` prompt as the contract requires.
+
+## Finding R5 (2026-12-08) — Test placement
+
+**Decision**: Unit-level edge cases in `ElectronicMonitoringPreprocessorTest`; captured end-to-end
+payloads in `ElectronicMonitoringStatusIT` (rule-specific input → output, per `design_rules.md`).
+No override/severity IT (framework-level, already covered).  
+**Alternatives considered**: live API test — not needed; the IT exercises the full HTTP → rule path.

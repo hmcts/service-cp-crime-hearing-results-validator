@@ -852,6 +852,146 @@ class ElectronicMonitoringPreprocessorTest {
         }
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // CRA-38 (spec 018, revision 2026-12-08) — confirmed caller contract: ELMONDET / EMREQ / EMREQV / EMSO arrive as
+    // their own category-A lines; callers send the Yes/No answer as a prompt on that line.
+    // Characterisation tests: expected green against the shipped preprocessor.
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Nested
+    @DisplayName("CRA-38 caller contract — answer sent as prompt on the question's own line")
+    class CallerContract {
+
+        private ResultLineDto line(final String id, final String shortCode, final String offenceId,
+                                   final ResultLineDto.CategoryEnum category) {
+            return resultLine(id, shortCode, "d1", offenceId).category(category);
+        }
+
+        private ResultLineDto answeredLine(final String id, final String shortCode, final String offenceId,
+                                           final String promptRef, final String promptValue) {
+            return resultLineWithPrompt(id, shortCode, "d1", offenceId, promptRef, promptValue)
+                    .category(ResultLineDto.CategoryEnum.A);
+        }
+
+        // ── US1: "Yes" continues electronic monitoring ──────────────────────
+
+        @Test
+        @DisplayName("(a) RC + elmondet line answered ELMONDET=Yes + nordr → resolved")
+        void preprocess_rcWithElmondetYesOnOwnLineAndNordr_should_resolveOffence() {
+            final DraftValidationRequest request = buildRequest(List.of(
+                            line("rl1", "rc", "off-1", ResultLineDto.CategoryEnum.I),
+                            answeredLine("rl2", "elmondet", "off-1", "ELMONDET", "Yes"),
+                            line("rl3", "nordr", "off-1", ResultLineDto.CategoryEnum.A)),
+                    List.of(emOffence("off-1", "d1")));
+
+            assertThat(preprocessor.preprocess(request, config)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("(b) answer reference and value in other letter case (elmondet=YES) → resolved")
+        void preprocess_answerInDifferentLetterCase_should_resolveOffence() {
+            final DraftValidationRequest request = buildRequest(List.of(
+                            line("rl1", "RC", "off-1", ResultLineDto.CategoryEnum.I),
+                            answeredLine("rl2", "elmondet", "off-1", "elmondet", "YES")),
+                    List.of(emOffence("off-1", "d1")));
+
+            assertThat(preprocessor.preprocess(request, config)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("(c) final IMP + emreqv line answered EMREQV=Yes → resolved")
+        void preprocess_finalResultWithEmreqvYesOnOwnLine_should_resolveOffence() {
+            final DraftValidationRequest request = buildRequest(List.of(
+                            line("rl1", "IMP", "off-1", ResultLineDto.CategoryEnum.F),
+                            answeredLine("rl2", "emreqv", "off-1", "EMREQV", "Yes")),
+                    List.of(emOffence("off-1", "d1")));
+
+            assertThat(preprocessor.preprocess(request, config)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("(d) ELMONDET=No and EMSO=Yes on the same offence → resolved (any Yes)")
+        void preprocess_mixedNoAndYesAnswersOnSameOffence_should_resolveOffence() {
+            final DraftValidationRequest request = buildRequest(List.of(
+                            line("rl1", "RC", "off-1", ResultLineDto.CategoryEnum.I),
+                            answeredLine("rl2", "elmondet", "off-1", "ELMONDET", "No"),
+                            answeredLine("rl3", "emso", "off-1", "EMSO", "Yes")),
+                    List.of(emOffence("off-1", "d1")));
+
+            assertThat(preprocessor.preprocess(request, config)).isEmpty();
+        }
+
+
+        // ── US2: "No" or no answer errors ───────────────────────────────────
+
+        @Test
+        @DisplayName("(e) RC + elmondet line with no answer at all → unresolved")
+        void preprocess_elmondetLineWithoutAnswer_should_leaveOffenceUnresolved() {
+            final DraftValidationRequest request = buildRequest(List.of(
+                            line("rl1", "rc", "off-1", ResultLineDto.CategoryEnum.I),
+                            line("rl2", "elmondet", "off-1", ResultLineDto.CategoryEnum.A)),
+                    List.of(emOffence("off-1", "d1")));
+
+            final Map<String, ElectronicMonitoringContext> contexts = preprocessor.preprocess(request, config);
+
+            assertThat(contexts).containsKey("d1");
+            assertThat(contexts.get("d1").unresolvedEmCount()).isEqualTo(1L);
+            assertThat(contexts.get("d1").unresolvedOffenceIds()).containsExactly("off-1");
+        }
+
+        @Test
+        @DisplayName("(f) RC + elmondet line answered ELMONDET=No → unresolved")
+        void preprocess_elmondetAnsweredNo_should_leaveOffenceUnresolved() {
+            final DraftValidationRequest request = buildRequest(List.of(
+                            line("rl1", "rc", "off-1", ResultLineDto.CategoryEnum.I),
+                            answeredLine("rl2", "elmondet", "off-1", "ELMONDET", "No")),
+                    List.of(emOffence("off-1", "d1")));
+
+            final Map<String, ElectronicMonitoringContext> contexts = preprocessor.preprocess(request, config);
+
+            assertThat(contexts.get("d1").unresolvedOffenceIds()).containsExactly("off-1");
+        }
+
+        @Test
+        @DisplayName("(g) answer value other than Yes (ELMONDET=true) → unresolved")
+        void preprocess_elmondetAnsweredWithNonYesValue_should_leaveOffenceUnresolved() {
+            final DraftValidationRequest request = buildRequest(List.of(
+                            line("rl1", "rc", "off-1", ResultLineDto.CategoryEnum.I),
+                            answeredLine("rl2", "elmondet", "off-1", "ELMONDET", "true")),
+                    List.of(emOffence("off-1", "d1")));
+
+            final Map<String, ElectronicMonitoringContext> contexts = preprocessor.preprocess(request, config);
+
+            assertThat(contexts.get("d1").unresolvedOffenceIds()).containsExactly("off-1");
+        }
+
+        @Test
+        @DisplayName("(h) ELMONDET=No but EMONE also entered → resolved (EM ended)")
+        void preprocess_elmondetNoWithEmone_should_resolveOffence() {
+            final DraftValidationRequest request = buildRequest(List.of(
+                            line("rl1", "rc", "off-1", ResultLineDto.CategoryEnum.I),
+                            answeredLine("rl2", "elmondet", "off-1", "ELMONDET", "No"),
+                            line("rl3", "EMONE", "off-1", ResultLineDto.CategoryEnum.A)),
+                    List.of(emOffence("off-1", "d1")));
+
+            assertThat(preprocessor.preprocess(request, config)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("(i) ELMONDET=Yes sent on another offence's line does not resolve this offence")
+        void preprocess_yesAnswerOnDifferentOffence_should_onlyResolveThatOffence() {
+            final DraftValidationRequest request = buildRequest(List.of(
+                            line("rl1", "rc", "off-a", ResultLineDto.CategoryEnum.I),
+                            line("rl2", "rc", "off-b", ResultLineDto.CategoryEnum.I),
+                            answeredLine("rl3", "elmondet", "off-b", "ELMONDET", "Yes")),
+                    List.of(emOffence("off-a", "d1"), emOffence("off-b", "d1")));
+
+            final Map<String, ElectronicMonitoringContext> contexts = preprocessor.preprocess(request, config);
+
+            assertThat(contexts.get("d1").unresolvedOffenceIds()).containsExactly("off-a");
+        }
+    }
+
     private static DraftValidationRequest buildRequest(final List<ResultLineDto> resultLines,
                                                         final List<OffenceDto> offences) {
         Map<String, DefendantDto> defendants = new LinkedHashMap<>();

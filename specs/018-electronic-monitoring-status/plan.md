@@ -324,3 +324,58 @@ See [contracts/validation-api-delta.md](contracts/validation-api-delta.md) for t
 | III. Layered Architecture | ✅ PASS | No bypassing of PreprocessorRegistry; `preprocessing.type = "electronic-monitoring-status"` |
 | VI. Severity Ceiling | ✅ PASS | YAML severity = ERROR; DB row can only lower to WARNING, never raise |
 | VIII. TDD | ✅ PASS | Test files listed in task order before production classes |
+
+---
+
+## Revision 2026-12-08 — Confirmed caller contract
+
+### Summary
+
+DR-EMON-017 shipped with the assumption that the "Is electronic monitoring required" answer arrives as a
+prompt on another result line. Captured requests (2026-12-08) show the four question results
+(`ELMONDET`, `EMREQ`, `EMREQV`, `EMSO`) arrive as their own category-A lines with no answer, and the
+hearing data only records "Yes" as the presence of a follow-on child line. The agreed contract is that
+callers (cpp-ui-hearing, cpp-context-hearing) send the answer as a prompt
+`{promptRef: <SHORTCODE>, promptValue: "Yes"|"No"}` on that line.
+
+The shipped preprocessor already honours this contract (any line on the offence, case-insensitive
+reference, value "Yes"). This revision therefore **does not change rule behaviour**. It:
+
+1. Pins the contract with **regression integration tests** built from the two captured payloads plus the
+   "no answer" case (FR-012), and **characterisation unit tests** for the contract edge cases
+   (FR-011). FR-011's configurable list is already met by the YAML `continuingEmPromptRefs`
+   list and needs no change.
+2. Documents the contract in the rule YAML (comment beside `continuingEmPromptRefs`), in this feature's
+   `contracts/`, and in the 018 research note / CHANGELOG (FR-012).
+
+If any new test fails, that is a real gap and is fixed test-first in `ElectronicMonitoringPreprocessor`
+(Principle VIII); research found none.
+
+**Scope**: 1 YAML comment, 9 unit tests, 4 integration tests, docs. No production Java change, no API change, no migration.
+
+### Constitution Check (revision)
+
+| Principle | Status | Notes |
+|-----------|--------|-------|
+| I. YAML/CEL Rule-First | ✅ PASS | Contract is expressed through the existing YAML list `continuingEmPromptRefs`; YAML updated (comment) before any test/code; no CEL change |
+| II. Constructor Injection & Immutable DTOs | ✅ PASS | No new beans or DTOs |
+| III. Layered Architecture & Preprocessor Dispatch | ✅ PASS | No dispatch change; `electronic-monitoring-status` preprocessor reused |
+| IV. Spec-Driven Build Loop | ✅ PASS | specify → plan → tasks → analyze → implement → code-review |
+| V. HMCTS Standards Compliance | ✅ PASS | Gradle, Checkstyle/PMD run on new test code; captured payloads anonymised (no real names/ids/phone numbers in fixtures) |
+| VI. Severity Ceiling, Never Promote | ✅ PASS | Severity stays ERROR in YAML; no override changes; no per-rule override IT (per design_rules.md) |
+| VII. No `System.out` / `System.err` | ✅ PASS | Tests only |
+| VIII. TDD | ✅ PASS (justified) | No production code changes, so there is no production code for a failing test to precede. New tests are characterisation/regression tests authored first and expected to pass against shipped code; any red test is a real gap and is fixed test-first. The PR description must state this. Recorded in tasks.md |
+
+No violations.
+
+### Files touched (revision)
+
+```text
+src/main/resources/rules/DR-EMON-017.yaml                        # comment documenting the caller contract
+src/test/java/uk/gov/hmcts/cp/services/rules/cel/
+└── ElectronicMonitoringPreprocessorTest.java                    # + @Nested "CRA-38 caller contract" unit tests
+src/test/java/uk/gov/hmcts/cp/integration/
+└── ElectronicMonitoringStatusIT.java                            # + @Nested "Captured real-world payloads" ITs
+specs/018-electronic-monitoring-status/research.md               # Finding 2 (already corrected on this branch)
+CHANGELOG.md                                                     # DR-EMON-017 entry (already corrected on this branch)
+```
