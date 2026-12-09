@@ -61,3 +61,32 @@ grep "DR-EMON-017" logs/app.log
 # or
 curl http://localhost:4550/validate/rules | jq '.[] | select(.id == "DR-EMON-017")'
 ```
+
+---
+
+## Revision 2026-12-08 — verify the caller contract
+
+```bash
+gradle test --tests "uk.gov.hmcts.cp.services.rules.cel.ElectronicMonitoringPreprocessorTest"
+gradle test --tests "uk.gov.hmcts.cp.integration.ElectronicMonitoringStatusIT"
+```
+
+### Manual check (running service, port 4550)
+
+```bash
+curl -s -X POST http://localhost:4550/api/validation/validate \
+  -H 'Content-Type: application/json' -H 'CJSCPPUID: test-user' \
+  -H 'CPP-ACTION: validation-service.validate' \
+  -d '{
+    "hearingId":"h1","hearingDay":"2026-12-08","courtType":"MAGISTRATES",
+    "resultLines":[
+      {"resultLineId":"l1","shortCode":"rc","category":"I","label":"Remanded on conditional bail","defendantId":"d1","offenceId":"o1"},
+      {"resultLineId":"l2","shortCode":"elmondet","category":"A","label":"Is electronic monitoring required (bail)","defendantId":"d1","offenceId":"o1",
+       "prompts":[{"promptRef":"ELMONDET","promptValue":"No"}]}
+    ],
+    "defendants":[{"defendantId":"d1","firstName":"Test","lastName":"Person"}],
+    "offences":[{"offenceId":"o1","defendantId":"d1","offenceCode":"TH68023","offenceTitle":"Robbery","orderIndex":1,"hasActiveElectronicMonitoring":true}]
+  }' | jq '.errors.validationIssues[] | select(.ruleId=="DR-EMON-017") | .message'
+```
+
+Expected: the offence-level EM message. Change `"No"` to `"Yes"` → no DR-EMON-017 issue.

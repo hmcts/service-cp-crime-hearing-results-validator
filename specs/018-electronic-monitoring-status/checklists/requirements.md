@@ -35,3 +35,7 @@
 - AC5, AC10, AC11, AC12 are explicitly scoped out as frontend concerns
 - AC6, AC7, AC8 are explicitly noted as framework-level concerns requiring no new code
 - Spec updated 2026-11-19 from Jira v2 PDF: AC4 three-or-more-defendants format corrected — names now use "and" before the last name (e.g. "This affects A, B and C"), not pure comma separation as in v1
+
+## Revision 2026-12-08
+
+- [x] Revision (caller contract, FR-011/FR-012, US5–US7) re-validated against the same quality items — all pass; open BA question recorded as an assumption, not a clarification marker (affects only cpp-context-hearing).

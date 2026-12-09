@@ -223,3 +223,89 @@ Then: T021 (gradle build) → T022 (jacoco) → T023/T024/T025 (review agents)
 - Do not add per-rule override/severity-ceiling tests (framework-level only, see `ValidationRuleOverrideIntegrationTest.java`)
 - Do not add `System.out` or `System.err` anywhere
 - Commit style: Conventional Commits (`feat:`, `test:`, `chore:`)
+
+---
+
+## Revision 2026-12-08 — Confirmed caller contract (tasks T027–T043)
+
+Stories: US5 = "Yes" continues EM, US6 = "No"/no answer errors, US7 = no regressions (spec § Revision 2026-12-08).
+
+**Tests**: Required — the spec's FR-012 asks for regression scenarios and the constitution mandates TDD (Principle VIII). Per plan/research R2 these tests are expected to **pass against the shipped code** (characterisation/regression); there is no production code change for them to precede. If any fails, stop and fix `ElectronicMonitoringPreprocessor` test-first before continuing. The PR description MUST state that this change adds characterisation/regression tests and documentation only (Principle VIII justification).
+
+**Organization**: by user story (spec.md). No production Java class is expected to change.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: Can run in parallel (different files, no dependencies)
+- **[Story]**: US5 = "Yes" continues EM (P1), US6 = "No"/no answer errors (P1), US7 = no regressions (P2)
+
+Shared test helpers used below already exist:
+- Unit: `src/test/java/uk/gov/hmcts/cp/services/rules/cel/ElectronicMonitoringPreprocessorTest.java` (builders for request/offence/result line/prompt and a `PreprocessingDefinition` from the DR-EMON-017 lists — reuse them).
+- IT: `src/test/java/uk/gov/hmcts/cp/integration/ElectronicMonitoringStatusIT.java` (`VALIDATE_URL`, `DR_EMON_ERRORS`, `DR_EMON_AFFECTED`, `OFFENCE_LEVEL_MSG`, MockMvc headers `CJSCPPUID`/`CPP-ACTION`).
+
+### Phase R1: Setup
+
+- [X] T027 Confirm baseline: run `gradle test --tests "uk.gov.hmcts.cp.services.rules.cel.ElectronicMonitoringPreprocessorTest" --tests "uk.gov.hmcts.cp.integration.ElectronicMonitoringStatusIT"` on branch `CRA-38-em-status-caller-contract` and record that all existing tests pass
+
+---
+
+### Phase R2: Foundational (YAML first — Principle I)
+
+- [X] T028 Document the caller contract in `src/main/resources/rules/DR-EMON-017.yaml`: add a YAML comment above `continuingEmPromptRefs` stating that ELMONDET/EMREQ/EMREQV/EMSO arrive as their own category-A lines without an answer, that callers (cpp-ui-hearing, cpp-context-hearing) send the answer as a prompt `{promptRef: <SHORTCODE>, promptValue: Yes|No}` on that line, that only "Yes" (case-insensitive) continues EM, and point to `specs/018-electronic-monitoring-status/contracts/caller-contract.md`. No value changes. (FR-011 (configurable list) is satisfied by this existing YAML list; the comment makes that explicit.)
+- [X] T029 Run `gradle test --tests "uk.gov.hmcts.cp.config.ValidationRuleAutoConfigurationTest"` to confirm the YAML still loads (comment-only change)
+
+**Checkpoint**: rule definition documents the contract; behaviour unchanged.
+
+---
+
+### Phase R3: User Story 5 — "Yes" continues electronic monitoring (Priority: P1) 🎯 MVP
+
+**Goal**: An EM-flagged offence whose EM question carries a "Yes" answer (in the real captured shape) produces no DR-EMON-017 issue.
+
+**Independent Test**: The captured "Yes" payload (anonymised) returns no DR-EMON-017 issue.
+
+- [X] T030 [P] [US5] In `src/test/java/uk/gov/hmcts/cp/services/rules/cel/ElectronicMonitoringPreprocessorTest.java` add `@Nested @DisplayName("CRA-38 caller contract — answer sent as prompt on the question's own line")` with: (a) `RC`(I) + `elmondet`(A) carrying prompt `ELMONDET=Yes` + `nordr`(A) → offence resolved (no context); (b) prompt ref `elmondet` (lower case) with value `YES` → resolved; (c) final `IMP`(F) + `emreqv`(A) with `EMREQV=Yes` → resolved; (d) `RC` + `elmondet` with `ELMONDET=No` + `emso` with `EMSO=Yes` on the same offence → resolved (any Yes). The spec edge case "answer on a non-question line" is covered by the existing tests `Edge cases › Offence with IMP + ELMONDET=Yes` and `AC1 (b)` (RC with ELMONDET=Yes) — not duplicated here (code review). Method names `{action}_{scenario}_should_{expectation}`.
+- [X] T031 [P] [US5] In `src/test/java/uk/gov/hmcts/cp/integration/ElectronicMonitoringStatusIT.java` add `@Nested @DisplayName("CRA-38 — captured real-world payloads")` with test `capturedYesPayload_withElmondetYesAnswer_should_produceNoEmErrors`: request with the captured line set `adjr`(A), `pass5`(A), `elmondet`(A, prompt `ELMONDET=Yes`), `rc`(I), `baic`(A), `nhccs`(A, its hearing prompts), `nexh`(A), `nordr`(A, anonymised prompts), one offence `TH68023` with `hasActiveElectronicMonitoring: true`, `courtType: MAGISTRATES`; anonymised ids/names/DOB/phone → `jsonPath(DR_EMON_ERRORS, hasSize(0))`
+- [X] T032 [US5] Run the two classes; all US5 tests pass (if not: fix `src/main/java/uk/gov/hmcts/cp/services/rules/cel/ElectronicMonitoringPreprocessor.java` test-first)
+
+**Checkpoint**: US5 independently verified.
+
+---
+
+### Phase R4: User Story 6 — "No" or no answer errors (Priority: P1)
+
+**Goal**: An EM-flagged offence whose EM question is answered "No", or carries no answer at all, errors unless otherwise resolved.
+
+**Independent Test**: The captured "No" payload, and the same payload with the answer removed, each return exactly one DR-EMON-017 ERROR on the offence.
+
+- [X] T033 [P] [US6] In the same `@Nested` class of `ElectronicMonitoringPreprocessorTest.java` add: (e) `RC` + `elmondet` with **no prompts** → unresolved (`unresolvedEmCount=1`, offence id listed); (f) `RC` + `elmondet` with `ELMONDET=No` → unresolved; (g) `RC` + `elmondet` with `ELMONDET=true` (non-Yes value) → unresolved; (h) `RC` + `elmondet` with `ELMONDET=No` + `EMONE` → resolved; (i) two EM-flagged offences of one defendant: `ELMONDET=Yes` sent on offence B's line only, offence A has `RC` → only offence A unresolved
+- [X] T034 [P] [US6] In `ElectronicMonitoringStatusIT.java` `@Nested` "CRA-38 — captured real-world payloads" add `capturedNoPayload_withElmondetNoAnswer_should_produceOneEmError`: captured "No" line set `rc`(I), `nexh`(A), `nhccs`(A), `baic`(A), `pass2`(A), `pass3`(A), `elmondet`(A, prompt `ELMONDET=No`), `adjr`(A), offence flagged → `DR_EMON_ERRORS` size 1, message `OFFENCE_LEVEL_MSG`, severity ERROR, `DR_EMON_AFFECTED` contains the offence id; page-level `$.errors.errorMessages` contains the EM page-level message **without** "This affects" (single defendant, as shipped)
+- [X] T035 [P] [US6] In the same IT `@Nested` add `capturedPayload_withElmondetLineButNoAnswer_should_produceOneEmError` (the "No" line set with the `elmondet` prompt omitted — an un-updated caller) → one ERROR on the offence
+- [X] T036 [US6] Run the two classes; all US6 tests pass (if not: fix the preprocessor test-first)
+
+**Checkpoint**: US5 + US6 verified; both captured payloads protected.
+
+---
+
+### Phase R5: User Story 7 — No regressions (Priority: P2)
+
+**Goal**: Everything shipped in 018 still holds.
+
+**Independent Test**: Full `gradle test` is green.
+
+- [X] T037 [US7] In `ElectronicMonitoringStatusIT.java` `@Nested` "CRA-38 — captured real-world payloads" add `capturedNoPayload_withoutEmFlag_should_produceNoEmErrors` (captured "No" payload with `hasActiveElectronicMonitoring` omitted) → `DR_EMON_ERRORS` size 0 (AC9 with real data)
+- [X] T038 [US7] Run `gradle test` (unit + integration) — all green
+
+---
+
+### Phase R6: Polish & Cross-Cutting
+
+- [X] T039 [P] (FR-012, SC-R5) Verify `specs/018-electronic-monitoring-status/research.md` Finding 2 and `CHANGELOG.md` DR-EMON-017 entry describe the caller contract and link to `specs/018-electronic-monitoring-status/contracts/caller-contract.md`
+- [X] T040 [P] Confirm no PII in new fixtures (no captured names, DOBs, phone numbers, real UUIDs) in `ElectronicMonitoringStatusIT.java`
+- [X] T041 Run `gradle checkstyleMain checkstyleTest pmdMain pmdTest` — zero warnings
+- [X] T042 Run `gradle build` (and `gradle api` if docker port 5432 is free) — green
+- [ ] T043 Execute the manual check in `specs/018-electronic-monitoring-status/quickstart.md` against a locally running service (optional) — not run; the same requests are covered by `ElectronicMonitoringStatusIT` CapturedRealWorldPayloads (T034/T035) and the live API suite passed in T042
+
+---
+
+Order: R1 → R2 → (R3 ∥ R4) → R5 → R6. Unit-test tasks (T030, T033) share one file; IT tasks (T031, T034, T035, T037) share one file.

@@ -103,3 +103,15 @@ EM-flagged offence
        │
        └─ Otherwise ─────────────────────────────────────► UNRESOLVED → ERROR
 ```
+
+---
+
+## Revision 2026-12-08 — how request fields carry the EM data
+
+### Request fields used (API DTOs, unchanged)
+
+| Entity | Field | Meaning for DR-EMON-017 |
+|--------|-------|-------------------------|
+| `OffenceDto` | `hasActiveElectronicMonitoring` (Boolean, nullable) | EM imposed at an earlier hearing and not ended. `null` ⇒ false. Supplied by caller (R3). |
+| `ResultLineDto` | `shortCode`, `category` (A/I/F) | `ELMONDET`/`EMREQ`/`EMREQV`/`EMSO` arrive as category **A** lines; `EMONE` ends EM; I/F drive exempt / ancillary-only checks. |
+| `ResultLineDto` | `prompts[]` → `Prompt{promptRef, promptValue}` | Caller-supplied answer: `promptRef` = question short code, `promptValue` = "Yes"/"No". |

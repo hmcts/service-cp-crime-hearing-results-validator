@@ -2,7 +2,7 @@
 
 **Feature Branch**: `dev/CRA-38-electronic-monitoring-status`  
 **Created**: 2026-11-18  
-**Status**: Draft  
+**Status**: Draft — revised 2026-12-08 (caller contract confirmed, see [Revision 2026-12-08](#revision-2026-12-08--confirmed-caller-contract))  
 **Jira**: CRA-38
 
 ## User Scenarios & Testing *(mandatory)*
@@ -93,7 +93,7 @@ When a hearing has multiple defendants and the EM error is triggered for one or 
 - **FR-003**: For each EM-flagged offence, the rule MUST classify it as **resolved** if any of the following is true:
   - The offence has no result entered at all
   - The offence carries an ending result (short code `EMONE`)
-  - The offence carries a continuing result: a child result with short code `ELMONDET`, `EMREQ`, `EMREQV`, or `EMSO` where the value is "Yes"
+  - The offence carries a continuing result: a "Yes" answer to `ELMONDET`, `EMREQ`, `EMREQV` or `EMSO`, sent by the caller as a prompt `{promptRef: <SHORTCODE>, promptValue: "Yes"}` (case-insensitive) on any result line of the offence — see FR-011
   - The offence's main result is an exempt main result (short code `NHMC`, `NHCC`, `A`, `ADJNN`, or `ADJAPP`) entered directly as the main result — not as a child of another result
   - The offence has only ancillary results (no final or interim main result)
 - **FR-004**: For each EM-flagged offence that is NOT resolved, the rule MUST generate an ERROR-severity issue on that offence.
@@ -103,11 +103,13 @@ When a hearing has multiple defendants and the EM error is triggered for one or 
 - **FR-008**: The existing defendant-name suffix mechanism (`This affects …`) MUST be applied when the hearing has more than one defendant.
 - **FR-009**: An exempt main result entered as a **child** of another main result (e.g. NHMC under RC) MUST NOT resolve the offence.
 - **FR-010**: A "continuing result" with the EM child result set to "No" MUST NOT resolve the offence.
+- **FR-011** *(revision 2026-12-08)*: The answer to `ELMONDET` / `EMREQ` / `EMREQV` / `EMSO` MUST be read only from a caller-supplied prompt whose `promptRef` is one of those codes and whose value is "Yes" (case-insensitive). An answer of "No", any other value, or no answer MUST NOT count, and the mere presence of one of those result lines (category A) MUST NOT resolve the offence. The list of accepted references MUST stay configurable in the YAML (`continuingEmPromptRefs`).
+- **FR-012** *(revision 2026-12-08)*: The caller contract (who sends the EM flag, who sends the answer, its shape and derivation) MUST be documented in [contracts/caller-contract.md](contracts/caller-contract.md), and the two captured real-world requests MUST be kept as regression scenarios ("Yes" with EM order notification → no issue; "No" → ERROR; question line with no answer → ERROR).
 
 ### Key Entities
 
 - **EM-flagged offence**: an offence whose `hasActiveElectronicMonitoring` field is `true` (Boolean field on `OffenceDto`, nullable — treat null as false; populated from `emStatus` on the defendant tracking status loaded at request time).
-- **Continuing result short codes**: `ELMONDET`, `EMREQ`, `EMREQV`, `EMSO` (child result, value = "Yes").
+- **Continuing result short codes**: `ELMONDET`, `EMREQ`, `EMREQV`, `EMSO` — Yes/No questions that arrive as their own category-A result lines; the answer is sent by the caller as a prompt (`promptValue` = "Yes" continues EM).
 - **Ending result short code**: `EMONE`.
 - **Exempt main result short codes**: `NHMC`, `NHCC`, `A`, `ADJNN`, `ADJAPP` (only when entered as the main result, not as a child).
 - **Ancillary result short codes** (examples): `ODIR`, `ORDA`, `SMP`.
@@ -127,8 +129,80 @@ When a hearing has multiple defendants and the EM error is triggered for one or 
 ## Assumptions
 
 - The EM flag on each offence is provided in the `DraftValidationRequest` as a boolean or equivalent indicator, populated from the `emStatus` defendant tracking data loaded by the calling service. No additional upstream call is needed inside this validator.
-- The request structure exposes child results on a result line, allowing the preprocessor to inspect whether `ELMONDET`/`EMREQ`/`EMREQV`/`EMSO` is present and what its value is.
+- ~~The request structure exposes child results on a result line, allowing the preprocessor to inspect whether `ELMONDET`/`EMREQ`/`EMREQV`/`EMSO` is present and what its value is.~~ **Corrected 2026-12-08**: the request has no parent/child links and no answer on those lines; callers send the answer as a prompt — see [Revision 2026-12-08](#revision-2026-12-08--confirmed-caller-contract).
 - AC5 (GDS focus management), AC10 (legacy EM panel removal), AC11 (EM flag maintenance), and AC12 (warrant-of-arrest panel) are frontend concerns and are **out of scope** for this backend validation service.
 - AC6 (shown alongside other errors), AC7 (Share hidden while error exists), and AC8 (error cleared when corrected) are handled by the existing validation framework and do not require new code — they are verified by existing framework-level tests and by the multi-rule integration tests.
 - The rule short code is `EMON`; the YAML file is `DR-EMON-017.yaml`; the Liquibase migration is `V1.019__insert_dr_emon_017.sql`; the spec folder is `specs/018-electronic-monitoring-status`.
 - Priority 18000 places this rule after the existing rules (highest existing priority is below 18000).
+
+---
+
+## Revision 2026-12-08 — Confirmed caller contract
+
+### Background
+
+The first release of this rule assumed the "Is electronic monitoring required" answer would arrive as structured data on another result. Requests captured from the Enter Results screen on 2026-12-08 showed this is not how the data arrives:
+
+- `ELMONDET`, `EMREQ`, `EMREQV` and `EMSO` are recorded as their **own ancillary result lines** with no answer attached.
+- The caseworker's Yes/No answer is recorded in the hearing only as the **presence of a follow-on child result** for "Yes" (for example "Notification of electronic monitoring order (bail)" under `ELMONDET`) and its absence for "No".
+- The rule receives a flat list of results with no parent/child links, so it cannot work out the answer by itself.
+
+The agreed contract is that the two callers (the Enter Results screen on "Save and continue", and the hearing service at share time) work out the answer and send it alongside the Yes/No result as a named answer (a "prompt" in the request: `<SHORTCODE>` = "Yes" / "No"). The callers also supply the per-offence "electronic monitoring in place" flag. Those caller changes are delivered in their own services; this specification covers the validation rule's side of the contract.
+
+The full contract is in [contracts/caller-contract.md](contracts/caller-contract.md). Rule behaviour, messages, severity and priority are unchanged; FR-003 (continuing result) is clarified and FR-011 / FR-012 are added.
+
+### User Story 5 – Caseworker continues electronic monitoring on bail: no error (Priority: P1)
+
+A caseworker remands a defendant on conditional bail on an offence that already has electronic monitoring in place, answers "Yes" to "Is electronic monitoring required (bail)", and completes the EM order notification. When they select "Save and continue" (or share), no electronic monitoring error is shown.
+
+**Why this priority**: This is the most common real-world path and the one that would wrongly block sharing if the answer were misread. A false error here stops a legitimate share.
+
+**Independent Test**: Submit the captured real-world request (remand on conditional bail + `ELMONDET` with answer "Yes" + EM order notification) with the EM flag set; expect no electronic monitoring issue.
+
+**Acceptance Scenarios**:
+
+1. **Given** an EM-flagged offence with `RC` (interim), `ELMONDET` carrying the answer "Yes", the EM order notification and other ancillary results, **When** the request is validated, **Then** no electronic monitoring issue is returned.
+2. **Given** the same offence where the answer is sent in a different letter case (e.g. reference `elmondet`, value `YES`), **When** validated, **Then** no electronic monitoring issue is returned.
+3. **Given** an EM-flagged offence with a final result and `EMREQ`, `EMREQV` or `EMSO` carrying the answer "Yes", **When** validated, **Then** no electronic monitoring issue is returned.
+
+---
+
+### User Story 6 – Caseworker answers "No": error (Priority: P1)
+
+A caseworker remands on conditional bail on an EM-flagged offence and answers "No" to "Is electronic monitoring required (bail)", without ending monitoring with EMONE. The service must block sharing because the EM contractor has not been told whether monitoring continues or ends.
+
+**Why this priority**: Without this, the rule silently lets a "No" through as if monitoring had been continued, which is exactly the outcome the rule exists to prevent.
+
+**Independent Test**: Submit the second captured real-world request (remand on conditional bail + `ELMONDET` with answer "No", no EM order notification) with the EM flag set; expect an ERROR on that offence.
+
+**Acceptance Scenarios**:
+
+1. **Given** an EM-flagged offence with `RC` and `ELMONDET` carrying the answer "No", **When** validated, **Then** an ERROR is returned for that offence with the offence-level message, and the page-level electronic monitoring message is returned (naming the affected defendants only when more than one defendant is affected, as shipped).
+2. **Given** an EM-flagged offence with `RC` and an `ELMONDET` line that carries **no answer at all** (a caller that has not been updated), **When** validated, **Then** an ERROR is returned for that offence — a missing answer is never treated as "Yes".
+3. **Given** an EM-flagged offence where `ELMONDET` is answered "No" but `EMONE` is also entered, **When** validated, **Then** no electronic monitoring issue is returned (monitoring has been ended).
+
+---
+
+### Additional Edge Cases
+
+- The answer is sent on a result line belonging to a **different offence** — it does not resolve this offence (answers count per offence only).
+- The answer value is something other than Yes/No (blank, "true", free text) — treated as not "Yes"; the offence is not resolved by it.
+- Both "Yes" and "No" answers appear on the same offence (e.g. `ELMONDET` = No and `EMSO` = Yes) — any "Yes" resolves the offence.
+- The EM flag is missing (null) on an offence — treated as not flagged; no check.
+- The answer is sent on a result line whose own short code is not one of the four (e.g. a prompt `ELMONDET` = Yes on the `RC` line) — still accepted, as the answer reference identifies the question regardless of which line carries it (keeps the original contract working for any caller that attaches it to the parent result).
+
+### Additional Success Criteria
+
+- **SC-R1**: 100% of the captured real-world scenarios produce the expected outcome (continue on bail with "Yes" → no error; "No" → one error on the offence; no answer → one error on the offence).
+- **SC-R2**: Zero false errors for caseworkers who answered "Yes" to any of the four EM questions on an EM-flagged offence.
+- **SC-R3**: Zero offences with an unanswered or "No" EM question (and no EMONE / other resolution) pass validation.
+- **SC-R4**: All previously shipped DR-EMON-017 acceptance scenarios continue to pass with no change to messages or severity.
+- **SC-R5**: A maintainer can find the full caller contract (flag source, answer shape, derivation rule, assumptions) in one place in the feature documentation.
+
+### Additional Assumptions
+
+- Callers (Enter Results screen and the hearing service) send the per-offence EM flag and the Yes/No answer as described; their changes are delivered in their own repositories and are out of scope here.
+- The EM flag is derived by callers from the results tracking status: monitoring active and last changed before the hearing day, so monitoring imposed at the current hearing does not trigger the rule.
+- At share time the hearing service derives "Yes" as "the question result has a non-deleted follow-on result". This is correct for `ELMONDET` (confirmed: "No" adds no follow-on result); it assumes `EMREQ`, `EMREQV` and `EMSO` also add no follow-on result for "No" — to be confirmed with the BA. The Enter Results screen derives the answer from the result definition itself and does not rely on this assumption.
+- No change to the outward API contract of the validator is needed: the answer travels in the existing named-answer (prompt) structure on a result line.
+- No database migration is needed; the rule's runtime enable/severity row already exists.

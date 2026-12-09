@@ -11,6 +11,13 @@ rule:
 
   preprocessing:
     type: "electronic-monitoring-status"
+    # Caller contract (CRA-38, see specs/018-electronic-monitoring-status/contracts/caller-contract.md):
+    # ELMONDET / EMREQ / EMREQV / EMSO are Yes/No questions that reach the validator as their own
+    # category-A result lines with no answer attached — the hearing data only records "Yes" as the
+    # presence of a follow-on child result. Callers (cpp-ui-hearing, cpp-context-hearing) therefore
+    # send the answer as a prompt on that line: {promptRef: "<SHORTCODE>", promptValue: "Yes"|"No"}.
+    # Only "Yes" (case-insensitive) on any line of the offence counts as continuing EM; "No", any other
+    # value, or no answer does not. This list is the set of accepted answer references.
     continuingEmPromptRefs:
       - ELMONDET
       - EMREQ
