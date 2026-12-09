@@ -21,7 +21,6 @@ import org.springframework.web.client.RestTemplate;
  * the real docker-compose stack (real Postgres with Flyway-applied V1.018 seed) rather than
  * TestContainers.
  */
-@SuppressWarnings("PMD.AvoidDuplicateLiterals") // warning message constants share a prefix by design
 class PreReleaseBailCustodyApiHttpLiveTest {
 
     private static final String IS_VALID = "isValid";
