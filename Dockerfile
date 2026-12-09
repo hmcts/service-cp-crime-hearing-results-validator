@@ -7,17 +7,18 @@ ARG BASE_IMAGE
 # The default is only used for a local build; ADO substitutes the ACR base. Kept on the same
 # Ubuntu release as that base (24.04) so a local image resembles the deployed one -- the
 # digest this replaced was Ubuntu 26.04, which carries a pebble binary we never deploy.
-FROM ${BASE_IMAGE:-eclipse-temurin:25-jre-noble@sha256:a98128a57de944a72bd31fbc79b898edd5a5864d3652071d5bbd2160ab7d7dce}
+FROM ${BASE_IMAGE:-eclipse-temurin:25-jre-noble@sha256:22979b66470fe2b26bfe2716793388ddcc131cc6965772f1d0383c8154138fdd}
 
-# install curl for debugging; upgrade openssl, libbrotli1, and apt ahead of the base image.
-# The CI/GHCR image is built from the pinned eclipse-temurin digest below, which already
-# ships the patched versions; these lines are a safety net for the ADO-deployed image, which
-# is built from crmdvrepo01.azurecr.io/hmcts/apm-services:25-jre (a private HMCTS base whose
-# patch level we cannot verify here) — without them, CVE-2026-84782 (openssl),
-# CVE-2026-111497 (libbrotli1), and CVE-2026-109518 (apt/libapt-pkg) may remain unpatched.
+# Apply all pending Ubuntu security updates on top of the base image, then install curl for
+# debugging. Upgrading everything (rather than a hand-maintained --only-upgrade package list)
+# means a newly published OS fix is picked up on the next build without editing this file --
+# both for the CI/GHCR image (pinned eclipse-temurin digest) and the ADO-deployed image built
+# from crmdvrepo01.azurecr.io/hmcts/apm-services:25-jre, whose patch level we cannot verify
+# here. Previously listed explicitly: CVE-2026-84782 (openssl), CVE-2026-111497 (libbrotli1),
+# CVE-2026-109518 (apt), CVE-2026-136270 (glibc: libc6, libc-bin, locales).
 RUN apt-get update \
-    && apt-get install -y curl \
-    && apt-get install -y --only-upgrade openssl libssl3t64 libbrotli1 apt libapt-pkg6.0t64 libpcre2-8-0 \
+    && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
 # run as non-root ... group and user "app"
@@ -27,7 +28,6 @@ WORKDIR /app
 # ---- Application files ----
 COPY docker/* /app/
 COPY build/libs/*.jar /app/
-COPY lib/applicationinsights.json /app/
 
 USER app
 ENTRYPOINT ["/bin/sh","./startup.sh"]

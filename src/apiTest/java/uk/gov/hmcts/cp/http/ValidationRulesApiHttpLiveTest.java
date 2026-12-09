@@ -55,9 +55,11 @@ class ValidationRulesApiHttpLiveTest {
             "DR-SENT-011",
             "DR-END-012",
             "DR-DISQ-013",
+            "DR-END-014",
+            "DR-BAIL-015",
             "DR-BAIL-016"
     );
-    private static final int RULE_COUNT = 15;
+    private static final int RULE_COUNT = 17;
 
     private final String baseUrl = System.getProperty("app.baseUrl", "http://localhost:8082");
     private final RestTemplate http = new RestTemplate(new JdkClientHttpRequestFactory());

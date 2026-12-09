@@ -26,8 +26,10 @@ import uk.gov.hmcts.cp.services.rules.cel.DrugDrivingCourseReductionPreprocessor
 import uk.gov.hmcts.cp.services.rules.cel.EndorsableOffencePreprocessor;
 import uk.gov.hmcts.cp.services.rules.cel.MessageTemplateResolver;
 import uk.gov.hmcts.cp.services.rules.cel.NoConvictionPreprocessor;
+import uk.gov.hmcts.cp.services.rules.cel.NonEndorsableOffencePreprocessor;
 import uk.gov.hmcts.cp.services.rules.cel.NonImprisonableOffencePreprocessor;
-import uk.gov.hmcts.cp.services.rules.cel.PreReleaseBailPreprocessor;
+import uk.gov.hmcts.cp.services.rules.cel.PreReleaseBailConditionPreprocessor;
+import uk.gov.hmcts.cp.services.rules.cel.PreReleaseBailCustodyPreprocessor;
 import uk.gov.hmcts.cp.services.rules.cel.PreprocessorRegistry;
 import uk.gov.hmcts.cp.services.rules.cel.RestrainingOrderMultiplePersonsPreprocessor;
 import uk.gov.hmcts.cp.services.rules.cel.SexualOffenceNotificationPreprocessor;
@@ -53,9 +55,11 @@ class ValidationRuleAutoConfigurationTest {
             "DR-SENT-011",
             "DR-END-012",
             "DR-DISQ-013",
+            "DR-END-014",
+            "DR-BAIL-015",
             "DR-BAIL-016"
     );
-    private static final int RULE_COUNT = 15;
+    private static final int RULE_COUNT = 17;
 
     private final ValidationRuleAutoConfiguration config = new ValidationRuleAutoConfiguration();
 
@@ -74,9 +78,11 @@ class ValidationRuleAutoConfigurationTest {
             new ApplicationResultOffencePreprocessor(),
             new RestrainingOrderMultiplePersonsPreprocessor(),
             new NonImprisonableOffencePreprocessor(mock(ReferencedataOffenceClient.class)),
+            new NonEndorsableOffencePreprocessor(mock(ReferencedataOffenceClient.class)),
             new EndorsableOffencePreprocessor(mock(ReferencedataOffenceClient.class)),
             new DrugDrivingCourseReductionPreprocessor(),
-            new PreReleaseBailPreprocessor()));
+            new PreReleaseBailConditionPreprocessor(),
+            new PreReleaseBailCustodyPreprocessor()));
 
     private final ValidationIssueRecorder issueRecorder =
             new ValidationIssueRecorder(new SimpleMeterRegistry());
@@ -153,6 +159,8 @@ class ValidationRuleAutoConfigurationTest {
                         tuple("DR-SENT-011",   12_000),
                         tuple("DR-END-012",    13_000),
                         tuple("DR-DISQ-013",   14_000),
+                        tuple("DR-END-014",    15_000),
+                        tuple("DR-BAIL-015",   16_000),
                         tuple("DR-BAIL-016",   17_000));
 
         assertThat(rules)

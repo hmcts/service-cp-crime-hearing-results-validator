@@ -20,8 +20,8 @@ Five distinct warning messages are shown based on result code and defendant age:
 
 The rule requires:
 1. A **new YAML rule** `DR-BAIL-016.yaml` with 5 conditions (AC1, AC2, AC6, AC2A, AC2B)
-2. A **new `ValidationPreprocessor`** (`PreReleaseBailPreprocessor`, type `"pre-release-bail-condition"`) — per-offence, no external API call
-3. A **new context record** (`PreReleaseBailContext`) with 6 CEL variables
+2. A **new `ValidationPreprocessor`** (`PreReleaseBailCustodyPreprocessor`, type `"pre-release-bail-custody"`) — per-offence, no external API call
+3. A **new context record** (`PreReleaseBailCustodyContext`) with 6 CEL variables
 4. **3 new fields** on `PreprocessingDefinition` (`conditionalBailResultCodes`, `crownCourtBailCodes`, `triggerBailConditionCodes`)
 5. A **Liquibase migration** `V1.018__insert_dr_bail_016.sql`
 6. **Unit + integration + API tests** (TDD — tests first)
@@ -48,13 +48,13 @@ exists on the current request DTOs.
 | Principle | Status | Notes |
 |-----------|--------|-------|
 | **I. YAML/CEL Rule-First** | PASS | `DR-BAIL-016.yaml` authored first; all policy (codes, severity, message text) lives in YAML; five conditions cover all five warning variants |
-| **II. Constructor Injection & Immutable DTOs** | PASS | `PreReleaseBailContext` is a Java record; `PreReleaseBailPreprocessor` uses `@Component` with no injected dependencies (stateless), so no-arg is fine; no `@Autowired` |
-| **III. Layered Architecture & Preprocessor Dispatch** | PASS | New preprocessor registered via `PreprocessorRegistry` by type qualifier `"pre-release-bail-condition"`; no hard-wiring |
+| **II. Constructor Injection & Immutable DTOs** | PASS | `PreReleaseBailCustodyContext` is a Java record; `PreReleaseBailCustodyPreprocessor` uses `@Component` with no injected dependencies (stateless), so no-arg is fine; no `@Autowired` |
+| **III. Layered Architecture & Preprocessor Dispatch** | PASS | New preprocessor registered via `PreprocessorRegistry` by type qualifier `"pre-release-bail-custody"`; no hard-wiring |
 | **IV. Spec-Driven Build Loop** | PASS | Full loop: spec → YAML → tests → code → code-reviewer → qa → spec-validator |
 | **V. HMCTS Standards Compliance** | PASS | Gradle build, root package `uk.gov.hmcts.cp`, SLF4J logging, Java 25 |
 | **VI. Severity Ceiling, Never Promote** | PASS | YAML severity `WARNING`; DB row inserts with `severity = 'WARNING'`; no promotion path possible |
 | **VII. No System.out/System.err** | PASS | All diagnostic output via SLF4J (`@Slf4j` / `LoggerFactory`) |
-| **VIII. TDD** | PASS | Failing tests for `PreReleaseBailContext` and `PreReleaseBailPreprocessor` authored before production code |
+| **VIII. TDD** | PASS | Failing tests for `PreReleaseBailCustodyContext` and `PreReleaseBailCustodyPreprocessor` authored before production code |
 
 ## Project Structure
 
@@ -83,19 +83,19 @@ src/main/resources/db/migration/
 └── V1.018__insert_dr_bail_016.sql                        # NEW — Liquibase migration
 
 src/main/java/uk/gov/hmcts/cp/services/rules/cel/
-├── PreReleaseBailContext.java                             # NEW — context record (per offence)
-├── PreReleaseBailPreprocessor.java                        # NEW — preprocessor @Component
+├── PreReleaseBailCustodyContext.java                             # NEW — context record (per offence)
+├── PreReleaseBailCustodyPreprocessor.java                        # NEW — preprocessor @Component
 └── PreprocessingDefinition.java                           # EXTEND — +3 new list fields
 
 src/test/java/uk/gov/hmcts/cp/services/rules/cel/
-├── PreReleaseBailContextTest.java                         # NEW — unit tests for context record
-└── PreReleaseBailPreprocessorTest.java                    # NEW — unit tests for preprocessor
+├── PreReleaseBailCustodyContextTest.java                         # NEW — unit tests for context record
+└── PreReleaseBailCustodyPreprocessorTest.java                    # NEW — unit tests for preprocessor
 
 src/test/java/uk/gov/hmcts/cp/integration/
-└── PreReleaseBailConditionRuleIT.java                     # NEW — integration test (all ACs)
+└── PreReleaseBailCustodyRuleIT.java                     # NEW — integration test (all ACs)
 
 src/apiTest/java/uk/gov/hmcts/cp/http/
-└── PreReleaseBailConditionApiHttpLiveTest.java            # NEW — live API test
+└── PreReleaseBailCustodyApiHttpLiveTest.java            # NEW — live API test
 
 specs/017-pre-release-bail-condition-warning/
 └── CRA-362.http                                           # NEW — HTTP scratch file
@@ -113,8 +113,8 @@ Full findings in [research.md](research.md). Key decisions:
 |----------|---------|
 | Rule ID | `DR-BAIL-016` |
 | YAML priority | `17000` |
-| Preprocessor type qualifier | `"pre-release-bail-condition"` |
-| Context record | `PreReleaseBailContext` (per offence, 6 CEL vars) |
+| Preprocessor type qualifier | `"pre-release-bail-custody"` |
+| Context record | `PreReleaseBailCustodyContext` (per offence, 6 CEL vars) |
 | External API calls | **None** — all data in `DraftValidationRequest` |
 | PORO1 keyword matching | NFD normalise → strip `\p{M}` → lowercase → stem substring search |
 | Trigger stems | `passport`, `suret`, `securit`, `asbort`, `echniw`, `sicrwydd` |
@@ -139,14 +139,14 @@ Exactly one condition fires per offence context (see mutual-exclusion analysis i
 
 Full YAML content, including all code lists and message templates: see [data-model.md](data-model.md).
 
-### `PreReleaseBailContext` record
+### `PreReleaseBailCustodyContext` record
 
 Six `long` CEL variables. Minimal record — no defendant name needed (warning is at offence level
 and the message template references the offence, not the defendant). `toCelContext()` returns a
 6-entry `Map<String, Long>`. `getOffenceIdSet("offenceId")` returns `List.of(offenceId)`. See
 [data-model.md](data-model.md) for full source.
 
-### `PreReleaseBailPreprocessor` logic
+### `PreReleaseBailCustodyPreprocessor` logic
 
 Per-offence, no external I/O:
 
@@ -160,7 +160,7 @@ Per-offence, no external I/O:
    c. Skip if no trigger bail condition (named codes OR PORO1 with keyword)
    d. Resolve defendant age → adultCount / youthCount / noDobCount
    e. Classify result code → ccicCount / ccscCount
-   f. Emit PreReleaseBailContext(offenceId, 1L, adultCount, youthCount, noDobCount, ccicCount, ccscCount)
+   f. Emit PreReleaseBailCustodyContext(offenceId, 1L, adultCount, youthCount, noDobCount, ccicCount, ccscCount)
 ```
 
 PORO1 keyword matching: `java.text.Normalizer.normalize(text, NFD)` → strip `\p{M}` → `toLowerCase(ROOT)` → `contains(stem)` for each of 6 stems. Pure static utility method, no state.
@@ -190,7 +190,7 @@ VALUES ('DR-BAIL-016', true, 'WARNING', now(), 'system');
 
 ### Integration test strategy
 
-`PreReleaseBailConditionRuleIT` extends `IntegrationTestBase` (TestContainers PostgreSQL, WireMock
+`PreReleaseBailCustodyRuleIT` extends `IntegrationTestBase` (TestContainers PostgreSQL, WireMock
 identity stubs, MockMvc). No WireMock stubs for reference data needed — this rule is purely
 in-memory. Each test scenario posts a JSON request and asserts the response body.
 
@@ -219,13 +219,13 @@ in-memory. Each test scenario posts a JSON request and asserts the response body
 
 1. **Write `DR-BAIL-016.yaml`** — the YAML is the contract (Principle I)
 2. **Extend `PreprocessingDefinition`** — add the 3 new fields
-3. **Write failing `PreReleaseBailContextTest`** — `toCelContext()`, `getOffenceIdSet()`, `allOffenceIds()`, `defendantName()` — run `gradle test --tests "*PreReleaseBailContextTest"` → FAIL (class does not exist)
-4. **Implement `PreReleaseBailContext`** — context test goes GREEN
-5. **Write failing `PreReleaseBailPreprocessorTest`** — all scenarios (AC1–AC7, PORO1 variants, edge cases); run `gradle test --tests "*PreReleaseBailPreprocessorTest"` → FAIL (class does not exist)
-6. **Implement `PreReleaseBailPreprocessor`** — preprocessor test goes GREEN
-7. **Write failing `PreReleaseBailConditionRuleIT`** — full end-to-end via MockMvc; run `gradle test --tests "*PreReleaseBailConditionRuleIT"` → FAIL initially (rule not wired or DB row missing)
+3. **Write failing `PreReleaseBailCustodyContextTest`** — `toCelContext()`, `getOffenceIdSet()`, `allOffenceIds()`, `defendantName()` — run `gradle test --tests "*PreReleaseBailCustodyContextTest"` → FAIL (class does not exist)
+4. **Implement `PreReleaseBailCustodyContext`** — context test goes GREEN
+5. **Write failing `PreReleaseBailCustodyPreprocessorTest`** — all scenarios (AC1–AC7, PORO1 variants, edge cases); run `gradle test --tests "*PreReleaseBailCustodyPreprocessorTest"` → FAIL (class does not exist)
+6. **Implement `PreReleaseBailCustodyPreprocessor`** — preprocessor test goes GREEN
+7. **Write failing `PreReleaseBailCustodyRuleIT`** — full end-to-end via MockMvc; run `gradle test --tests "*PreReleaseBailCustodyRuleIT"` → FAIL initially (rule not wired or DB row missing)
 8. **Write `V1.018__insert_dr_bail_016.sql`** — IT goes GREEN
-9. **Write `PreReleaseBailConditionApiHttpLiveTest`** — covers AC1, AC2, AC2A, AC2B, AC6 live
+9. **Write `PreReleaseBailCustodyApiHttpLiveTest`** — covers AC1, AC2, AC2A, AC2B, AC6 live
 10. **Write `CRA-362.http`** — covers all AC scenarios for IDE-based manual testing
 11. **Update README.md** — add DR-BAIL-016 to the rules table
 12. **Run full build loop**: `gradle build` → code-reviewer agent → qa agent → spec-validator agent → fix any findings → repeat until PASS/COMPLIANT
@@ -261,10 +261,10 @@ defendant") has been removed by product. The initial implementation over-deliver
 | Artefact | Status |
 |----------|--------|
 | `gradle/libs.versions.toml` | ✅ Reverted `api-hearing-results-validator` from `26.38.CRA-362` → `26.33` |
-| `PreReleaseBailPreprocessor.java` | ✅ `resolveEffectiveStatus` removed; simplified to single-line `offence.getBailStatus()` guard; unused imports removed; Javadoc updated to remove AC7 reference |
-| `PreReleaseBailPreprocessorTest.java` | ✅ `Ac7RemandStatusFallback` class removed; `NullBailStatusEdgeCases` class added; display name updated to remove AC7 reference |
-| `PreReleaseBailConditionRuleIT.java` | ✅ `Ac7RemandStatusFallback` class removed; `Ac7NullBailStatus` renamed to `NullBailStatusFailOpen` |
-| `PreReleaseBailConditionApiHttpLiveTest.java` | ✅ `remandStatusFallback_custodialC_shouldEmitWarningA` test removed; `nullBailStatus_shouldNotEmitWarning` comment updated to FR-011 |
+| `PreReleaseBailCustodyPreprocessor.java` | ✅ `resolveEffectiveStatus` removed; simplified to single-line `offence.getBailStatus()` guard; unused imports removed; Javadoc updated to remove AC7 reference |
+| `PreReleaseBailCustodyPreprocessorTest.java` | ✅ `Ac7RemandStatusFallback` class removed; `NullBailStatusEdgeCases` class added; display name updated to remove AC7 reference |
+| `PreReleaseBailCustodyRuleIT.java` | ✅ `Ac7RemandStatusFallback` class removed; `Ac7NullBailStatus` renamed to `NullBailStatusFailOpen` |
+| `PreReleaseBailCustodyApiHttpLiveTest.java` | ✅ `remandStatusFallback_custodialC_shouldEmitWarningA` test removed; `nullBailStatus_shouldNotEmitWarning` comment updated to FR-011 |
 | `api-cp-crime-hearing-results-validator` repo | ✅ Not bumped; local change discarded; production lib stays at 26.33 |
 
 ### What stays (all AC1–AC6 coverage is correct and unaffected)
@@ -277,7 +277,7 @@ context record, Liquibase migration, and all non-AC7 tests are all in-scope.
 
 1. **Write failing test first**: confirm that after the change, a request with `defendant.remandStatus=C` and `offence.bailStatus=null` produces NO warning (test must start failing to demonstrate regression). This is the inverse of the AC7 tests being removed.
 2. **Simplify `resolveEffectiveStatus`**: remove defendant fallback, return `offence.getBailStatus()` only.
-3. **Remove AC7 tests** from `PreReleaseBailPreprocessorTest`, `PreReleaseBailConditionRuleIT`, `PreReleaseBailConditionApiHttpLiveTest`.
+3. **Remove AC7 tests** from `PreReleaseBailCustodyPreprocessorTest`, `PreReleaseBailCustodyRuleIT`, `PreReleaseBailCustodyApiHttpLiveTest`.
 4. **Revert `libs.versions.toml`** from 26.38.CRA-362 → 26.33.
 5. **Run `gradle clean build`** — must be GREEN.
 6. **Run code-reviewer agent** — confirm no violations.

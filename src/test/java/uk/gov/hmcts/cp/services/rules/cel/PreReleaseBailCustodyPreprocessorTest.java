@@ -17,13 +17,13 @@ import uk.gov.hmcts.cp.openapi.model.OffenceDto;
 import uk.gov.hmcts.cp.openapi.model.Prompt;
 import uk.gov.hmcts.cp.openapi.model.ResultLineDto;
 
-@DisplayName("PreReleaseBailPreprocessor")
-class PreReleaseBailPreprocessorTest {
+@DisplayName("PreReleaseBailCustodyPreprocessor")
+class PreReleaseBailCustodyPreprocessorTest {
 
     private static final RuleDefinition RULE =
             RuleDefinitionLoader.load("rules/DR-BAIL-016.yaml");
 
-    private final PreReleaseBailPreprocessor preprocessor = new PreReleaseBailPreprocessor();
+    private final PreReleaseBailCustodyPreprocessor preprocessor = new PreReleaseBailCustodyPreprocessor();
     private final PreprocessingDefinition config = RULE.preprocessing();
 
     // -----------------------------------------------------------------------
@@ -87,7 +87,7 @@ class PreReleaseBailPreprocessorTest {
         return line;
     }
 
-    private Map<String, PreReleaseBailContext> preprocess(DraftValidationRequest req) {
+    private Map<String, PreReleaseBailCustodyContext> preprocess(DraftValidationRequest req) {
         return preprocessor.preprocess(req, config);
     }
 
@@ -109,10 +109,10 @@ class PreReleaseBailPreprocessorTest {
                     List.of(custodialOffence("off-1", 1, OffenceDto.BailStatusEnum.C)),
                     List.of(adultDefendant()));
 
-            Map<String, PreReleaseBailContext> result = preprocess(req);
+            Map<String, PreReleaseBailCustodyContext> result = preprocess(req);
 
             assertThat(result).containsKey("off-1");
-            PreReleaseBailContext ctx = result.get("off-1");
+            PreReleaseBailCustodyContext ctx = result.get("off-1");
             assertThat(ctx.triggerCount()).isEqualTo(1L);
             assertThat(ctx.adultCount()).isEqualTo(1L);
             assertThat(ctx.youthCount()).isEqualTo(0L);
@@ -132,7 +132,7 @@ class PreReleaseBailPreprocessorTest {
                     List.of(custodialOffence("off-1", 1, OffenceDto.BailStatusEnum.C)),
                     List.of(adultDefendant()));
 
-            PreReleaseBailContext ctx = preprocess(req).get("off-1");
+            PreReleaseBailCustodyContext ctx = preprocess(req).get("off-1");
 
             assertThat(ctx).isNotNull();
             assertThat(ctx.adultCount()).isEqualTo(1L);
@@ -150,7 +150,7 @@ class PreReleaseBailPreprocessorTest {
                     List.of(custodialOffence("off-1", 1, OffenceDto.BailStatusEnum.C)),
                     List.of(adultDefendant()));
 
-            PreReleaseBailContext ctx = preprocess(req).get("off-1");
+            PreReleaseBailCustodyContext ctx = preprocess(req).get("off-1");
 
             assertThat(ctx).isNotNull();
             assertThat(ctx.triggerCount()).isEqualTo(1L);
@@ -198,7 +198,7 @@ class PreReleaseBailPreprocessorTest {
                     List.of(custodialOffence("off-1", 1, OffenceDto.BailStatusEnum.S)),
                     List.of(youthDefendant()));
 
-            PreReleaseBailContext ctx = preprocess(req).get("off-1");
+            PreReleaseBailCustodyContext ctx = preprocess(req).get("off-1");
 
             assertThat(ctx).isNotNull();
             assertThat(ctx.youthCount()).isEqualTo(1L);
@@ -217,7 +217,7 @@ class PreReleaseBailPreprocessorTest {
                     List.of(custodialOffence("off-1", 1, OffenceDto.BailStatusEnum.C)),
                     List.of(youthDefendant()));
 
-            PreReleaseBailContext ctx = preprocess(req).get("off-1");
+            PreReleaseBailCustodyContext ctx = preprocess(req).get("off-1");
 
             assertThat(ctx).isNotNull();
             assertThat(ctx.youthCount()).isEqualTo(1L);
@@ -236,7 +236,7 @@ class PreReleaseBailPreprocessorTest {
                     List.of(custodialOffence("off-1", 1, status)),
                     List.of(youthDefendant()));
 
-            PreReleaseBailContext ctx = preprocess(req).get("off-1");
+            PreReleaseBailCustodyContext ctx = preprocess(req).get("off-1");
 
             assertThat(ctx).isNotNull();
             assertThat(ctx.youthCount()).isEqualTo(1L);
@@ -252,7 +252,7 @@ class PreReleaseBailPreprocessorTest {
                     List.of(custodialOffence("off-1", 1, OffenceDto.BailStatusEnum.S)),
                     List.of(youthDefendant()));
 
-            PreReleaseBailContext ctx = preprocess(req).get("off-1");
+            PreReleaseBailCustodyContext ctx = preprocess(req).get("off-1");
 
             assertThat(ctx).isNotNull();
             assertThat(ctx.youthCount()).isEqualTo(1L);
@@ -279,7 +279,7 @@ class PreReleaseBailPreprocessorTest {
                     List.of(custodialOffence("off-1", 1, OffenceDto.BailStatusEnum.C)),
                     List.of(defendant));
 
-            PreReleaseBailContext ctx = preprocess(req).get("off-1");
+            PreReleaseBailCustodyContext ctx = preprocess(req).get("off-1");
 
             assertThat(ctx).isNotNull();
             assertThat(ctx.adultCount()).isEqualTo(1L);
@@ -300,7 +300,7 @@ class PreReleaseBailPreprocessorTest {
                     List.of(custodialOffence("off-1", 1, OffenceDto.BailStatusEnum.C)),
                     List.of(defendant));
 
-            PreReleaseBailContext ctx = preprocess(req).get("off-1");
+            PreReleaseBailCustodyContext ctx = preprocess(req).get("off-1");
 
             assertThat(ctx).isNotNull();
             assertThat(ctx.youthCount()).isEqualTo(1L);
@@ -323,7 +323,7 @@ class PreReleaseBailPreprocessorTest {
                     List.of(custodialOffence("off-1", 1, OffenceDto.BailStatusEnum.C)),
                     List.of(adultDefendant()));
 
-            PreReleaseBailContext ctx = preprocess(req).get("off-1");
+            PreReleaseBailCustodyContext ctx = preprocess(req).get("off-1");
 
             assertThat(ctx).isNotNull();
             assertThat(ctx.ccicCount()).isEqualTo(1L);
@@ -350,7 +350,7 @@ class PreReleaseBailPreprocessorTest {
                             custodialOffence("off-2", 2, OffenceDto.BailStatusEnum.L)),
                     List.of(adultDefendant()));
 
-            Map<String, PreReleaseBailContext> result = preprocess(req);
+            Map<String, PreReleaseBailCustodyContext> result = preprocess(req);
 
             assertThat(result).containsKeys("off-1", "off-2");
         }
@@ -464,7 +464,7 @@ class PreReleaseBailPreprocessorTest {
                     List.of(custodialOffence("off-1", 1, OffenceDto.BailStatusEnum.C)),
                     List.of(noDobDefendant()));
 
-            PreReleaseBailContext ctx = preprocess(req).get("off-1");
+            PreReleaseBailCustodyContext ctx = preprocess(req).get("off-1");
 
             assertThat(ctx).isNotNull();
             assertThat(ctx.noDobCount()).isEqualTo(1L);
@@ -482,7 +482,7 @@ class PreReleaseBailPreprocessorTest {
                     List.of(custodialOffence("off-1", 1, OffenceDto.BailStatusEnum.C)),
                     List.of(noDobDefendant()));
 
-            PreReleaseBailContext ctx = preprocess(req).get("off-1");
+            PreReleaseBailCustodyContext ctx = preprocess(req).get("off-1");
 
             assertThat(ctx).isNotNull();
             assertThat(ctx.noDobCount()).isEqualTo(1L);
@@ -504,7 +504,7 @@ class PreReleaseBailPreprocessorTest {
                     .defendants(List.of(adultDefendant()))
                     .build();
 
-            PreReleaseBailContext ctx = preprocess(req).get("off-1");
+            PreReleaseBailCustodyContext ctx = preprocess(req).get("off-1");
 
             assertThat(ctx).isNotNull();
             assertThat(ctx.noDobCount()).isEqualTo(1L);
@@ -526,7 +526,7 @@ class PreReleaseBailPreprocessorTest {
                     List.of(custodialOffence("off-1", 1, OffenceDto.BailStatusEnum.C)),
                     List.of(adultDefendant()));
 
-            PreReleaseBailContext ctx = preprocess(req).get("off-1");
+            PreReleaseBailCustodyContext ctx = preprocess(req).get("off-1");
 
             assertThat(ctx).isNotNull();
             assertThat(ctx.triggerCount()).isEqualTo(1L);
@@ -542,7 +542,7 @@ class PreReleaseBailPreprocessorTest {
                     List.of(custodialOffence("off-1", 1, OffenceDto.BailStatusEnum.C)),
                     List.of(adultDefendant()));
 
-            PreReleaseBailContext ctx = preprocess(req).get("off-1");
+            PreReleaseBailCustodyContext ctx = preprocess(req).get("off-1");
 
             assertThat(ctx).isNotNull();
             assertThat(ctx.ccicCount()).isEqualTo(1L);
@@ -564,7 +564,7 @@ class PreReleaseBailPreprocessorTest {
                     List.of(custodialOffence("off-1", 1, OffenceDto.BailStatusEnum.L)),
                     List.of(youth));
 
-            PreReleaseBailContext ctx = preprocess(req).get("off-1");
+            PreReleaseBailCustodyContext ctx = preprocess(req).get("off-1");
 
             assertThat(ctx).isNotNull();
             assertThat(ctx.ccicCount()).isEqualTo(1L);
@@ -581,7 +581,7 @@ class PreReleaseBailPreprocessorTest {
                     List.of(custodialOffence("off-1", 1, OffenceDto.BailStatusEnum.C)),
                     List.of(noDobDefendant()));
 
-            PreReleaseBailContext ctx = preprocess(req).get("off-1");
+            PreReleaseBailCustodyContext ctx = preprocess(req).get("off-1");
 
             assertThat(ctx).isNotNull();
             assertThat(ctx.ccicCount()).isEqualTo(1L);
@@ -598,7 +598,7 @@ class PreReleaseBailPreprocessorTest {
                     List.of(custodialOffence("off-1", 1, OffenceDto.BailStatusEnum.S)),
                     List.of(adultDefendant()));
 
-            PreReleaseBailContext ctx = preprocess(req).get("off-1");
+            PreReleaseBailCustodyContext ctx = preprocess(req).get("off-1");
 
             assertThat(ctx).isNotNull();
             assertThat(ctx.ccscCount()).isEqualTo(1L);
@@ -615,7 +615,7 @@ class PreReleaseBailPreprocessorTest {
                     List.of(custodialOffence("off-1", 1, OffenceDto.BailStatusEnum.S)),
                     List.of(youthDefendant()));
 
-            PreReleaseBailContext ctx = preprocess(req).get("off-1");
+            PreReleaseBailCustodyContext ctx = preprocess(req).get("off-1");
 
             assertThat(ctx).isNotNull();
             assertThat(ctx.ccscCount()).isEqualTo(1L);
@@ -633,7 +633,7 @@ class PreReleaseBailPreprocessorTest {
                     List.of(custodialOffence("off-1", 1, OffenceDto.BailStatusEnum.C)),
                     List.of(noDobDefendant()));
 
-            PreReleaseBailContext ctx = preprocess(req).get("off-1");
+            PreReleaseBailCustodyContext ctx = preprocess(req).get("off-1");
 
             assertThat(ctx).isNotNull();
             assertThat(ctx.ccscCount()).isEqualTo(1L);
@@ -652,7 +652,7 @@ class PreReleaseBailPreprocessorTest {
                     List.of(custodialOffence("off-1", 1, OffenceDto.BailStatusEnum.C)),
                     List.of(adultDefendant()));
 
-            PreReleaseBailContext ctx = preprocess(req).get("off-1");
+            PreReleaseBailCustodyContext ctx = preprocess(req).get("off-1");
 
             assertThat(ctx).isNotNull();
             assertThat(ctx.ccicCount()).isEqualTo(1L);
@@ -825,7 +825,7 @@ class PreReleaseBailPreprocessorTest {
         })
         @DisplayName("spec trigger word forms → true")
         void triggerWordForms_should_returnTrue(String word) {
-            assertThat(PreReleaseBailPreprocessor.containsTriggerKeyword(word)).isTrue();
+            assertThat(PreReleaseBailCustodyPreprocessor.containsTriggerKeyword(word)).isTrue();
         }
 
         @ParameterizedTest(name = "''{0}'' → false")
@@ -838,7 +838,7 @@ class PreReleaseBailPreprocessorTest {
         })
         @DisplayName("non-trigger phrases → false")
         void nonTriggerPhrases_should_returnFalse(String phrase) {
-            assertThat(PreReleaseBailPreprocessor.containsTriggerKeyword(phrase)).isFalse();
+            assertThat(PreReleaseBailCustodyPreprocessor.containsTriggerKeyword(phrase)).isFalse();
         }
     }
 }

@@ -3,133 +3,162 @@ package uk.gov.hmcts.cp.services.rules.cel;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
-@DisplayName("PreReleaseBailContext")
 class PreReleaseBailContextTest {
 
-    private static final String OFFENCE_ID = "off-1";
+    private static final String OFFENCE_ID = "off-001";
+    private static final String DEFENDANT_ID = "def-001";
+    private static final String DEFENDANT_NAME = "John Smith";
 
-    private static PreReleaseBailContext adult() {
-        return new PreReleaseBailContext(OFFENCE_ID, 1L, 1L, 0L, 0L, 0L, 0L);
-    }
-
-    private static PreReleaseBailContext youth() {
-        return new PreReleaseBailContext(OFFENCE_ID, 1L, 0L, 1L, 0L, 0L, 0L);
-    }
-
-    private static PreReleaseBailContext noDob() {
-        return new PreReleaseBailContext(OFFENCE_ID, 1L, 0L, 0L, 1L, 0L, 0L);
-    }
-
-    private static PreReleaseBailContext ccic() {
-        return new PreReleaseBailContext(OFFENCE_ID, 1L, 1L, 0L, 0L, 1L, 0L);
-    }
-
-    private static PreReleaseBailContext ccsc() {
-        return new PreReleaseBailContext(OFFENCE_ID, 1L, 0L, 1L, 0L, 0L, 1L);
+    private PreReleaseBailContext buildContext(long isRemandBail, long isCcic, long isCcsc,
+                                               long isAdult, long isYouth, long hasDob,
+                                               long hearingHasRemandAdult,
+                                               long hearingHasRemandYouth) {
+        return new PreReleaseBailContext(
+                OFFENCE_ID, DEFENDANT_ID, DEFENDANT_NAME,
+                isRemandBail, isCcic, isCcsc,
+                isAdult, isYouth, hasDob,
+                hearingHasRemandAdult, hearingHasRemandYouth);
     }
 
     @Nested
-    @DisplayName("toCelContext()")
+    @DisplayName("toCelContext")
     class ToCelContext {
 
         @Test
-        @DisplayName("adult context — 6 variables returned with correct values")
-        void adult_should_return_six_cel_variables() {
-            Map<String, Long> ctx = adult().toCelContext();
+        void adultRemandBail_shouldReturnAllEightKeysWithCorrectValues() {
+            final PreReleaseBailContext ctx = buildContext(1L, 0L, 0L, 1L, 0L, 1L, 1L, 0L);
 
-            assertThat(ctx).containsEntry("triggerCount", 1L)
-                    .containsEntry("adultCount", 1L)
-                    .containsEntry("youthCount", 0L)
-                    .containsEntry("noDobCount", 0L)
-                    .containsEntry("ccicCount", 0L)
-                    .containsEntry("ccscCount", 0L)
-                    .hasSize(6);
+            final Map<String, Long> cel = ctx.toCelContext();
+
+            assertThat(cel).containsEntry("isRemandBail", 1L)
+                    .containsEntry("isCcic", 0L)
+                    .containsEntry("isCcsc", 0L)
+                    .containsEntry("isAdult", 1L)
+                    .containsEntry("isYouth", 0L)
+                    .containsEntry("hasDob", 1L)
+                    .containsEntry("hearingHasRemandAdult", 1L)
+                    .containsEntry("hearingHasRemandYouth", 0L)
+                    .hasSize(8);
         }
 
         @Test
-        @DisplayName("youth context — youthCount=1, adultCount=0")
-        void youth_should_return_youthCount_one() {
-            Map<String, Long> ctx = youth().toCelContext();
+        void youthRemandBail_shouldReturnCorrectFlags() {
+            final PreReleaseBailContext ctx = buildContext(1L, 0L, 0L, 0L, 1L, 1L, 0L, 1L);
 
-            assertThat(ctx).containsEntry("youthCount", 1L)
-                    .containsEntry("adultCount", 0L);
+            final Map<String, Long> cel = ctx.toCelContext();
+
+            assertThat(cel).containsEntry("isRemandBail", 1L)
+                    .containsEntry("isAdult", 0L)
+                    .containsEntry("isYouth", 1L)
+                    .containsEntry("hasDob", 1L)
+                    .containsEntry("hearingHasRemandAdult", 0L)
+                    .containsEntry("hearingHasRemandYouth", 1L);
         }
 
         @Test
-        @DisplayName("no-DOB context — noDobCount=1")
-        void noDob_should_return_noDobCount_one() {
-            Map<String, Long> ctx = noDob().toCelContext();
+        void ccicParent_shouldReturnCcicFlag() {
+            final PreReleaseBailContext ctx = buildContext(0L, 1L, 0L, 1L, 0L, 1L, 0L, 0L);
 
-            assertThat(ctx).containsEntry("noDobCount", 1L)
-                    .containsEntry("adultCount", 0L)
-                    .containsEntry("youthCount", 0L);
+            final Map<String, Long> cel = ctx.toCelContext();
+
+            assertThat(cel).containsEntry("isRemandBail", 0L)
+                    .containsEntry("isCcic", 1L)
+                    .containsEntry("isCcsc", 0L);
         }
 
         @Test
-        @DisplayName("CCIC context — ccicCount=1, ccscCount=0")
-        void ccic_should_return_ccicCount_one() {
-            Map<String, Long> ctx = ccic().toCelContext();
+        void ccscParent_shouldReturnCcscFlag() {
+            final PreReleaseBailContext ctx = buildContext(0L, 0L, 1L, 1L, 0L, 1L, 0L, 0L);
 
-            assertThat(ctx).containsEntry("ccicCount", 1L)
-                    .containsEntry("ccscCount", 0L);
+            final Map<String, Long> cel = ctx.toCelContext();
+
+            assertThat(cel).containsEntry("isRemandBail", 0L)
+                    .containsEntry("isCcic", 0L)
+                    .containsEntry("isCcsc", 1L);
         }
 
         @Test
-        @DisplayName("CCSC context — ccscCount=1, ccicCount=0")
-        void ccsc_should_return_ccscCount_one() {
-            Map<String, Long> ctx = ccsc().toCelContext();
+        void noDob_shouldReturnHasDobZeroAndBothAgesFlagZero() {
+            final PreReleaseBailContext ctx = buildContext(1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L);
 
-            assertThat(ctx).containsEntry("ccscCount", 1L)
-                    .containsEntry("ccicCount", 0L);
+            final Map<String, Long> cel = ctx.toCelContext();
+
+            assertThat(cel).containsEntry("hasDob", 0L)
+                    .containsEntry("isAdult", 0L)
+                    .containsEntry("isYouth", 0L);
+        }
+
+        @Test
+        void mixedHearing_bothHearingFlagsSet() {
+            final PreReleaseBailContext ctx = buildContext(1L, 0L, 0L, 1L, 0L, 1L, 1L, 1L);
+
+            final Map<String, Long> cel = ctx.toCelContext();
+
+            assertThat(cel).containsEntry("hearingHasRemandAdult", 1L)
+                    .containsEntry("hearingHasRemandYouth", 1L);
         }
     }
 
     @Nested
-    @DisplayName("getOffenceIdSet()")
+    @DisplayName("getOffenceIdSet")
     class GetOffenceIdSet {
 
         @Test
-        @DisplayName("'offenceId' set name — returns singleton list with offenceId")
-        void offenceId_setName_should_return_singleton_offenceId() {
-            List<String> ids = adult().getOffenceIdSet("offenceId");
+        void triggeredOffenceId_shouldReturnSingletonListWithOffenceId() {
+            final PreReleaseBailContext ctx = buildContext(1L, 0L, 0L, 1L, 0L, 1L, 1L, 0L);
 
-            assertThat(ids).containsExactly(OFFENCE_ID);
+            assertThat(ctx.getOffenceIdSet("triggeredOffenceId"))
+                    .containsExactly(OFFENCE_ID);
         }
 
         @Test
-        @DisplayName("unknown set name — throws IllegalArgumentException")
-        void unknownSetName_should_throwIllegalArgumentException() {
-            assertThatThrownBy(() -> adult().getOffenceIdSet("unknownSet"))
+        void unknownSetName_shouldThrowIllegalArgumentException() {
+            final PreReleaseBailContext ctx = buildContext(1L, 0L, 0L, 1L, 0L, 1L, 1L, 0L);
+
+            assertThatThrownBy(() -> ctx.getOffenceIdSet("unknownSet"))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("unknownSet");
         }
     }
 
     @Nested
-    @DisplayName("allOffenceIds()")
-    class AllOffenceIds {
+    @DisplayName("defendantId")
+    class DefendantIdMethod {
 
         @Test
-        @DisplayName("returns singleton list with offenceId")
-        void should_return_singleton_offenceId() {
-            assertThat(adult().allOffenceIds()).containsExactly(OFFENCE_ID);
+        void shouldReturnDefendantId() {
+            final PreReleaseBailContext ctx = buildContext(1L, 0L, 0L, 1L, 0L, 1L, 0L, 0L);
+
+            assertThat(ctx.defendantId()).isEqualTo(DEFENDANT_ID);
         }
     }
 
     @Nested
-    @DisplayName("defendantName()")
-    class DefendantName {
+    @DisplayName("defendantName")
+    class DefendantNameMethod {
 
         @Test
-        @DisplayName("always returns null — context is offence-level only")
-        void should_return_null() {
-            assertThat(adult().defendantName()).isNull();
+        void shouldReturnDefendantName() {
+            final PreReleaseBailContext ctx = buildContext(1L, 0L, 0L, 1L, 0L, 1L, 0L, 0L);
+
+            assertThat(ctx.defendantName()).isEqualTo(DEFENDANT_NAME);
+        }
+    }
+
+    @Nested
+    @DisplayName("allOffenceIds")
+    class AllOffenceIds {
+
+        @Test
+        void shouldReturnSingletonListWithOffenceId() {
+            final PreReleaseBailContext ctx = buildContext(1L, 0L, 0L, 1L, 0L, 1L, 0L, 0L);
+
+            assertThat(ctx.allOffenceIds()).containsExactly(OFFENCE_ID);
         }
     }
 }

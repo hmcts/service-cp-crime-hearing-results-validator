@@ -1,1603 +1,1692 @@
 package uk.gov.hmcts.cp.integration;
 
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.empty;
-import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
-import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.util.Locale;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * End-to-end integration tests for DR-BAIL-016 (Pre-release bail condition warning).
+ * End-to-end integration tests for DR-BAIL-015 (Pre-release bail conditions on a conditional bail
+ * result) over the public validate endpoint.
  *
- * <p>Each test posts a JSON payload to the validate endpoint and asserts the response contains
- * exactly the expected DR-BAIL-016 warnings (or none). No WireMock stubs are required — this
- * rule evaluates purely in-memory from {@code DraftValidationRequest} data.
+ * <p>Covers AC1 (adult + remand bail → Error A), AC2 (youth + remand bail → Error B), AC2A (CCIC
+ * → Error D), AC2B (CCSC → Error E), AC3 (multi-defendant "This affects" clause), AC4 (mixed
+ * hearing → Error C summary with age-specific inline), AC4A (multiple parent types), AC5A
+ * (coexists with other rule errors), AC7 (cleared when corrected), AC8 (not triggered), AC9
+ * (no DOB → Error C). All 16 pre-release bail condition short codes are individually tested
+ * against each triggering parent type (RC for Error A, REMCBY for Error B, CCIC for Error D,
+ * CCSC for Error E) via parameterised tests in their respective {@code @Nested} classes.
  *
- * <p>Covered acceptance criteria: AC1, AC2, AC2A, AC2B, AC3 (EN + CY + no-keyword),
- * AC4 (sharing not blocked), AC4A (coexistence), AC5 (no false positives), AC6 (no DOB), FR-010.
+ * <p>Hearing date used throughout: {@code 2026-06-15}.
+ * Adult DOB: {@code 1998-01-01} (28 years old). Youth DOB: {@code 2012-01-01} (14 years old).
  */
 class PreReleaseBailConditionRuleIT extends IntegrationTestBase {
 
     private static final String VALIDATE_URL = "/api/validation/validate";
-    private static final String DR_BAIL_016_WARNINGS = "$.warnings[?(@.ruleId=='DR-BAIL-016')]";
+    private static final String RULE_ID = "DR-BAIL-015";
 
-    private static final String WARNING_A =
-            "Do not share until you have checked the remand result. This result releases the "
-                    + "defendant from custody. If any bail conditions are pre-release conditions, "
-                    + "use 'Remanded in custody with bail direction (RIB)' instead.";
+    // Error A — adult, remand bail
+    private static final String ERROR_A =
+            "A conditional bail result cannot have pre-release bail conditions. "
+            + "If the court ordered pre-release conditions, use 'Remanded in custody with "
+            + "bail direction (RIB)' instead. If the conditions apply after release, remove "
+            + "the pre-release conditions and enter them as bail conditions.";
 
-    private static final String WARNING_B =
-            "Do not share until you have checked the remand result. This result releases the "
-                    + "defendant on bail. If any bail conditions are pre-release conditions, use "
-                    + "'Remand in care of Local Authority with bail direction (RILAB)' instead.";
+    // Error B — youth, remand bail
+    private static final String ERROR_B =
+            "A conditional bail result cannot have pre-release bail conditions. "
+            + "If the court ordered pre-release conditions, use 'Remand in care of Local "
+            + "Authority with bail direction (RILAB)' instead. If the conditions apply after "
+            + "release, remove the pre-release conditions and enter them as bail conditions.";
 
-    private static final String WARNING_C =
-            "Do not share until you have checked the remand result. This result releases the "
-                    + "defendant on bail. If any bail conditions are pre-release conditions, use "
-                    + "'Remanded in custody with bail direction (RIB)' for an adult or 'Remand "
-                    + "in care of Local Authority with bail direction (RILAB)' for a youth instead.";
+    // Error C — mixed or no-DOB, remand bail
+    private static final String ERROR_C =
+            "A conditional bail result cannot have pre-release bail conditions. "
+            + "If the court ordered pre-release conditions, use 'Remanded in custody with "
+            + "bail direction (RIB)' for an adult or 'Remand in care of Local Authority with "
+            + "bail direction (RILAB)' for a youth instead. If the conditions apply after "
+            + "release, remove the pre-release conditions and enter them as bail conditions.";
 
-    private static final String WARNING_D =
-            "Do not share until you have checked the remand result. This result releases the "
-                    + "defendant on bail. If any bail conditions are pre-release conditions, use "
-                    + "'Sent to Crown Court in custody for trial with bail direction (CCIIB)' instead.";
+    // Error D — CCIC
+    private static final String ERROR_D =
+            "A conditional bail result cannot have pre-release bail conditions. "
+            + "If the court ordered pre-release conditions, use 'Sent to Crown Court in "
+            + "custody for trial with bail direction (CCIIB)' instead. If the conditions "
+            + "apply after release, remove the pre-release conditions and enter them as "
+            + "bail conditions.";
 
-    private static final String WARNING_E =
-            "Do not share until you have checked the remand result. This result releases the "
-                    + "defendant on bail. If any bail conditions are pre-release conditions, use "
-                    + "'Committed to Crown Court for sentence - in custody with bail direction "
-                    + "(CCSIB)' instead.";
+    // Error E — CCSC
+    private static final String ERROR_E =
+            "A conditional bail result cannot have pre-release bail conditions. "
+            + "If the court ordered pre-release conditions, use 'Committed to Crown Court "
+            + "for sentence - in custody with bail direction (CCSIB)' instead. If the "
+            + "conditions apply after release, remove the pre-release conditions and enter "
+            + "them as bail conditions.";
 
-    // -----------------------------------------------------------------------
-    // Helper: build a standard adult-custodial request JSON string
-    // -----------------------------------------------------------------------
-
-    private static String adultCustodialJson(String hearingId, String resultCode,
-                                              String triggerCode, String bailStatus) {
-        return """
-                {
-                  "hearingId": "%s",
-                  "hearingDay": "2026-11-09",
-                  "courtType": "MAGISTRATES",
-                  "resultLines": [
-                    {"resultLineId": "rl1", "shortCode": "%s", "label": "%s",
-                     "defendantId": "d1", "offenceId": "off-1"},
-                    {"resultLineId": "rl2", "shortCode": "%s", "label": "%s",
-                     "defendantId": "d1", "offenceId": "off-1"}
-                  ],
-                  "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                  "dateOfBirth": "1990-01-01"}],
-                  "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                "orderIndex": 1, "bailStatus": "%s"}]
-                }
-                """.formatted(hearingId,
-                resultCode, resultCode,
-                triggerCode, triggerCode,
-                bailStatus);
+    private ResultActions performValidate(final String body) throws Exception {
+        return mockMvc.perform(post(VALIDATE_URL)
+                .header("CJSCPPUID", "test-user")
+                .header("CPP-ACTION", "validation-service.validate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
     }
 
-    // -----------------------------------------------------------------------
-    // AC1 — adult conditional bail with pre-release condition → Warning A
-    // -----------------------------------------------------------------------
-
+    // ------------------------------------------------------------------ AC1
     @Nested
-    @DisplayName("AC1 — adult defendant, conditional bail result → Warning A")
-    class Ac1AdultWarningA {
+    @DisplayName("AC1 — Adult defendant with remand bail parent raises Error A")
+    class Ac1AdultRemandBail {
 
         @Test
-        @DisplayName("bailStatus=C, result=RC, PASS5, DOB=1990 → 1 WARNING DR-BAIL-016 AC1")
-        void adult_rc_pass5_bailStatusC_should_emitWarningA() throws Exception {
-            String request = """
+        void adultDefendant_rcParent_prebcChild_shouldRaiseErrorA() throws Exception {
+            final String request = """
                     {
-                      "hearingId": "h-ac1-a",
-                      "hearingDay": "2026-11-09",
+                      "hearingId": "h1",
+                      "hearingDay": "2026-06-15",
                       "courtType": "MAGISTRATES",
                       "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PASS5", "label": "Passport",
-                         "defendantId": "d1", "offenceId": "off-1"}
+                        {"resultLineId": "rl1", "shortCode": "RC", "label": "Remanded on conditional bail",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC", "label": "Pre-release bail conditions",
+                         "defendantId": "d1", "offenceId": "off1"}
                       ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "John", "lastName": "Smith", "dateOfBirth": "1998-01-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0001"}
+                      ]
                     }
                     """;
 
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
+            performValidate(request)
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isValid", is(true)))
-                    .andExpect(jsonPath("$.errors.validationIssues", empty()))
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].ruleId", is("DR-BAIL-016")))
-                    .andExpect(jsonPath("$.warnings[0].severity", is("WARNING")))
-                    .andExpect(jsonPath("$.warnings[0].validationLevel", is("OFFENCE")))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences", hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].offenceId", is("off-1")))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].message", is(WARNING_A)));
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(1)))
+                    .andExpect(jsonPath("$.errors.validationIssues[0].severity", is("ERROR")))
+                    .andExpect(jsonPath("$.errors.validationIssues[0].validationLevel", is("OFFENCE")))
+                    .andExpect(jsonPath("$.errors.validationIssues[0].affectedOffences[0].offenceId", is("off1")))
+                    .andExpect(jsonPath("$.errors.validationIssues[0].affectedOffences[0].message", is(ERROR_A)))
+                    // single defendant → no "This affects" clause in summary
+                    .andExpect(jsonPath("$.errors.errorMessages", containsInAnyOrder(ERROR_A)))
+                    .andExpect(jsonPath("$.rulesEvaluated", hasItem(RULE_ID)));
         }
 
         @Test
-        @DisplayName("result=RCBV — also fires Warning A")
-        void adult_rcbv_should_emitWarningA() throws Exception {
-            String request = """
+        void adultDefendant_rcbvParent_prbco_shouldRaiseErrorA() throws Exception {
+            final String request = """
                     {
-                      "hearingId": "h-ac1-b",
-                      "hearingDay": "2026-11-09",
+                      "hearingId": "h1",
+                      "hearingDay": "2026-06-15",
                       "courtType": "MAGISTRATES",
                       "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RCBV", "label": "RCBV",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PASS1", "label": "PASS1",
-                         "defendantId": "d1", "offenceId": "off-1"}
+                        {"resultLineId": "rl1", "shortCode": "RCBV", "label": "Variation of bail conditions",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PRBCO", "label": "Pre-release: Other",
+                         "defendantId": "d1", "offenceId": "off1"}
                       ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "Alice", "lastName": "Jones", "dateOfBirth": "1990-05-20"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0002"}
+                      ]
                     }
                     """;
 
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
+            performValidate(request)
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isValid", is(true)))
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].message", is(WARNING_A)));
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[0].affectedOffences[0].message", is(ERROR_A)))
+                    .andExpect(jsonPath("$.errors.errorMessages", containsInAnyOrder(ERROR_A)));
         }
-    }
-
-    // -----------------------------------------------------------------------
-    // AC2 — youth conditional bail → Warning B
-    // -----------------------------------------------------------------------
-
-    private static String youthCustodialJson(String hearingId, String resultCode,
-                                              String triggerCode, String bailStatus) {
-        return """
-                {
-                  "hearingId": "%s",
-                  "hearingDay": "2026-11-09",
-                  "courtType": "MAGISTRATES",
-                  "resultLines": [
-                    {"resultLineId": "rl1", "shortCode": "%s", "label": "%s",
-                     "defendantId": "d1", "offenceId": "off-1"},
-                    {"resultLineId": "rl2", "shortCode": "%s", "label": "%s",
-                     "defendantId": "d1", "offenceId": "off-1"}
-                  ],
-                  "defendants": [{"defendantId": "d1", "firstName": "Young", "lastName": "P",
-                                  "dateOfBirth": "2010-01-01"}],
-                  "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                "orderIndex": 1, "bailStatus": "%s"}]
-                }
-                """.formatted(hearingId,
-                resultCode, resultCode,
-                triggerCode, triggerCode,
-                bailStatus);
-    }
-
-    @Nested
-    @DisplayName("AC2 — youth defendant, conditional bail result → Warning B")
-    class Ac2YouthWarningB {
 
         @Test
-        @DisplayName("bailStatus=S, result=REMCB, PORS, DOB=2010 → Warning B")
-        void youth_remcb_pors_bailStatusS_should_emitWarningB() throws Exception {
-            String request = """
+        void adultDefendant_remcbParent_prbcp1_shouldRaiseErrorA() throws Exception {
+            final String request = """
                     {
-                      "hearingId": "h-ac2",
-                      "hearingDay": "2026-11-09",
+                      "hearingId": "h-g1a",
+                      "hearingDay": "2026-06-15",
                       "courtType": "MAGISTRATES",
                       "resultLines": [
                         {"resultLineId": "rl1", "shortCode": "REMCB", "label": "REMCB",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PORS", "label": "PORS",
-                         "defendantId": "d1", "offenceId": "off-1"}
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PRBCP1", "label": "PRBCP1",
+                         "defendantId": "d1", "offenceId": "off1"}
                       ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Young", "lastName": "P",
-                                      "dateOfBirth": "2010-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "S"}]
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "Tom", "lastName": "Hardy", "dateOfBirth": "1998-01-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0016"}
+                      ]
                     }
                     """;
 
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
+            performValidate(request)
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isValid", is(true)))
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].offenceId", is("off-1")))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].message", is(WARNING_B)));
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[0].affectedOffences[0].message", is(ERROR_A)))
+                    .andExpect(jsonPath("$.errors.errorMessages", containsInAnyOrder(ERROR_A)));
+        }
+
+        @Test
+        void adultDefendant_rcccbParent_prbcp2_shouldRaiseErrorA() throws Exception {
+            final String request = """
+                    {
+                      "hearingId": "h-g1b",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "RCCCB", "label": "RCCCB",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PRBCP2", "label": "PRBCP2",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "Laura", "lastName": "Wells", "dateOfBirth": "1998-01-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0017"}
+                      ]
+                    }
+                    """;
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[0].affectedOffences[0].message", is(ERROR_A)))
+                    .andExpect(jsonPath("$.errors.errorMessages", containsInAnyOrder(ERROR_A)));
+        }
+
+        @Test
+        void adultDefendant_bailrevcParent_prbcp3_shouldRaiseErrorA() throws Exception {
+            final String request = """
+                    {
+                      "hearingId": "h-g1c",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "BAILREVC", "label": "BAILREVC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PRBCP3",  "label": "PRBCP3",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "Mark", "lastName": "Evans", "dateOfBirth": "1998-01-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0036"}
+                      ]
+                    }
+                    """;
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[0].affectedOffences[0].message", is(ERROR_A)))
+                    .andExpect(jsonPath("$.errors.errorMessages", containsInAnyOrder(ERROR_A)));
         }
     }
 
+    // ------------------------------------------------------------------ AC2
     @Nested
-    @DisplayName("AC2 — all 6 conditional bail result codes → Warning B for youth")
-    class Ac2AllResultCodesYouth {
+    @DisplayName("AC2 — Youth defendant with remand bail parent raises Error B")
+    class Ac2YouthRemandBail {
 
-        @ParameterizedTest(name = "result=''{0}'' → Warning B")
+        @Test
+        void youthDefendant_remcbyParent_prebcChild_shouldRaiseErrorB() throws Exception {
+            final String request = """
+                    {
+                      "hearingId": "h1",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "REMCBY", "label": "Youth remittal conditional bail",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC", "label": "Pre-release bail conditions",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "Jamie", "lastName": "Taylor", "dateOfBirth": "2012-01-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0003"}
+                      ]
+                    }
+                    """;
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(1)))
+                    .andExpect(jsonPath("$.errors.validationIssues[0].affectedOffences[0].message", is(ERROR_B)))
+                    .andExpect(jsonPath("$.errors.errorMessages", containsInAnyOrder(ERROR_B)));
+        }
+
+        @ParameterizedTest
         @ValueSource(strings = {"RC", "RCBV", "BAILREVC", "REMCB", "REMCBY", "RCCCB"})
-        @DisplayName("all conditional bail result codes → Warning B for youth in custody")
-        void allConditionalBailResultCodes_youth_should_emitWarningB(String resultCode)
+        void youthDefendant_allRemandBailParents_shouldRaiseErrorB(final String parentCode)
                 throws Exception {
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(youthCustodialJson(
-                                    "h-ac2-code-" + resultCode.toLowerCase(Locale.ROOT),
-                                    resultCode, "PASS1", "C")))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].message", is(WARNING_B)));
-        }
-    }
-
-    @Nested
-    @DisplayName("AC2 — all 10 named trigger bail condition codes → Warning B for youth")
-    class Ac2AllTriggerCodesYouth {
-
-        @ParameterizedTest(name = "trigger=''{0}'' → Warning B")
-        @ValueSource(strings = {"PASS1", "PASS2", "PASS3", "PASS4", "PASS5",
-            "PASS6", "PASS7", "PASS8", "PORSC", "PORS"})
-        @DisplayName("all named trigger bail condition codes → Warning B for youth in custody")
-        void allNamedTriggerCodes_youth_should_emitWarningB(String triggerCode) throws Exception {
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(youthCustodialJson(
-                                    "h-ac2-trig-" + triggerCode.toLowerCase(Locale.ROOT),
-                                    "RC", triggerCode, "C")))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].message", is(WARNING_B)));
-        }
-    }
-
-    @Nested
-    @DisplayName("AC2 — all 3 custodial bail statuses (C, L, S) trigger Warning B for youth")
-    class Ac2AllCustodialStatusesYouth {
-
-        @ParameterizedTest(name = "bailStatus=''{0}'' → Warning B fires")
-        @ValueSource(strings = {"C", "L", "S"})
-        @DisplayName("bailStatus C, L, S all qualify as custodial → Warning B for youth")
-        void allCustodialBailStatuses_youth_should_emitWarningB(String bailStatus)
-                throws Exception {
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(youthCustodialJson(
-                                    "h-ac2-status-" + bailStatus.toLowerCase(Locale.ROOT),
-                                    "RC", "PASS1", bailStatus)))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].message", is(WARNING_B)));
-        }
-    }
-
-    // -----------------------------------------------------------------------
-    // AC6 — no DOB → Warning C
-    // -----------------------------------------------------------------------
-
-    @Nested
-    @DisplayName("AC6 — defendant has no DOB → Warning C")
-    class Ac6NoDobWarningC {
-
-        @Test
-        @DisplayName("no DOB, result=RC, PORSC, bailStatus=C → Warning C (AC6)")
-        void noDob_rc_porsc_should_emitWarningC() throws Exception {
-            String request = """
+            final String request = """
                     {
-                      "hearingId": "h-ac6",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PORSC", "label": "PORSC",
-                         "defendantId": "d1", "offenceId": "off-1"}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "No", "lastName": "Dob"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isValid", is(true)))
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].message", is(WARNING_C)));
-        }
-    }
-
-    // -----------------------------------------------------------------------
-    // AC2A — CCIC result → Warning D (any age)
-    // -----------------------------------------------------------------------
-
-    @Nested
-    @DisplayName("AC2A — CCIC result with pre-release condition → Warning D (any age)")
-    class Ac2ACcicWarningD {
-
-        @Test
-        @DisplayName("bailStatus=L, result=CCIC, PASS1, adult → Warning D (AC2A)")
-        void ccic_pass1_bailStatusL_adult_should_emitWarningD() throws Exception {
-            String request = """
-                    {
-                      "hearingId": "h-ac2a-adult",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "CCIC", "label": "CCIC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PASS1", "label": "PASS1",
-                         "defendantId": "d1", "offenceId": "off-1"}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Joe", "lastName": "B",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "L"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isValid", is(true)))
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].message", is(WARNING_D)));
-        }
-
-        @Test
-        @DisplayName("bailStatus=C, result=CCIC, PASS5, youth → Warning D (any age — same as adult)")
-        void ccic_pass5_bailStatusC_youth_should_emitWarningD() throws Exception {
-            String request = """
-                    {
-                      "hearingId": "h-ac2a-youth",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "CCIC", "label": "CCIC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PASS5", "label": "PASS5",
-                         "defendantId": "d1", "offenceId": "off-1"}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Young", "lastName": "P",
-                                      "dateOfBirth": "2010-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isValid", is(true)))
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].message", is(WARNING_D)));
-        }
-
-        @Test
-        @DisplayName("bailStatus=S, result=CCIC, PORSC, no DOB → Warning D (any age — no-DOB same as adult)")
-        void ccic_porsc_bailStatusS_noDob_should_emitWarningD() throws Exception {
-            String request = """
-                    {
-                      "hearingId": "h-ac2a-nodb",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "CCIC", "label": "CCIC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PORSC", "label": "PORSC",
-                         "defendantId": "d1", "offenceId": "off-1"}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "No", "lastName": "Dob"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "S"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isValid", is(true)))
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].message", is(WARNING_D)));
-        }
-    }
-
-    // -----------------------------------------------------------------------
-    // AC2B — CCSC result → Warning E (any age)
-    // -----------------------------------------------------------------------
-
-    @Nested
-    @DisplayName("AC2B — CCSC result with pre-release condition → Warning E (any age)")
-    class Ac2BCcscWarningE {
-
-        @Test
-        @DisplayName("bailStatus=C, result=CCSC, PASS8, adult → Warning E (AC2B)")
-        void ccsc_pass8_bailStatusC_adult_should_emitWarningE() throws Exception {
-            String request = """
-                    {
-                      "hearingId": "h-ac2b-adult",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "CCSC", "label": "CCSC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PASS8", "label": "PASS8",
-                         "defendantId": "d1", "offenceId": "off-1"}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Sam", "lastName": "C",
-                                      "dateOfBirth": "1985-06-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isValid", is(true)))
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].message", is(WARNING_E)));
-        }
-
-        @Test
-        @DisplayName("bailStatus=L, result=CCSC, PASS1, youth → Warning E (any age — same as adult)")
-        void ccsc_pass1_bailStatusL_youth_should_emitWarningE() throws Exception {
-            String request = """
-                    {
-                      "hearingId": "h-ac2b-youth",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "CCSC", "label": "CCSC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PASS1", "label": "PASS1",
-                         "defendantId": "d1", "offenceId": "off-1"}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Young", "lastName": "P",
-                                      "dateOfBirth": "2010-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "L"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isValid", is(true)))
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].message", is(WARNING_E)));
-        }
-
-        @Test
-        @DisplayName("bailStatus=C, result=CCSC, PORS, no DOB → Warning E (any age — no-DOB same as adult)")
-        void ccsc_pors_noDob_should_emitWarningE() throws Exception {
-            String request = """
-                    {
-                      "hearingId": "h-ac2b-nodb",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "CCSC", "label": "CCSC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PORS", "label": "PORS",
-                         "defendantId": "d1", "offenceId": "off-1"}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "No", "lastName": "Dob"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isValid", is(true)))
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].message", is(WARNING_E)));
-        }
-    }
-
-    // -----------------------------------------------------------------------
-    // AC2A/AC2B — all 2 crown court bail codes emit a warning
-    // -----------------------------------------------------------------------
-
-    @Nested
-    @DisplayName("AC2A/AC2B — all 2 crown court bail codes → DR-BAIL-016 warning fires")
-    class Ac2ACcicCcscAllCrownCourtCodes {
-
-        @ParameterizedTest(name = "crownCourtCode=''{0}'' → warning fires")
-        @ValueSource(strings = {"CCIC", "CCSC"})
-        @DisplayName("all crown court bail codes (CCIC, CCSC) → DR-BAIL-016 warning fires")
-        void allCrownCourtBailCodes_should_emitWarning(String crownCourtCode) throws Exception {
-            String request = """
-                    {
-                      "hearingId": "h-cc-%s",
-                      "hearingDay": "2026-11-09",
+                      "hearingId": "h-g2-%s",
+                      "hearingDay": "2026-06-15",
                       "courtType": "MAGISTRATES",
                       "resultLines": [
                         {"resultLineId": "rl1", "shortCode": "%s", "label": "%s",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PASS1", "label": "PASS1",
-                         "defendantId": "d1", "offenceId": "off-1"}
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC", "label": "PREBC",
+                         "defendantId": "d1", "offenceId": "off1"}
                       ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Joe", "lastName": "B",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "Jamie", "lastName": "Taylor", "dateOfBirth": "2012-01-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0018"}
+                      ]
                     }
-                    """.formatted(
-                    crownCourtCode.toLowerCase(Locale.ROOT),
-                    crownCourtCode, crownCourtCode);
+                    """.formatted(parentCode, parentCode, parentCode);
 
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
+            performValidate(request)
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)));
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(1)))
+                    .andExpect(jsonPath("$.errors.validationIssues[0].affectedOffences[0].message", is(ERROR_B)))
+                    .andExpect(jsonPath("$.errors.errorMessages", containsInAnyOrder(ERROR_B)));
+        }
+
+        @ParameterizedTest(name = "{0} with REMCBY parent and youth defendant raises Error B")
+        @ValueSource(strings = {
+            "PREBC", "PRBCO", "PRBCP1", "PRBCP2", "PRBCP3", "PRBCP4", "PRBCP5", "PRBCP6",
+            "PRBCP7", "PRBCP8", "PRBCS1", "PRBCS2", "PRBCS3", "PRBCSE1", "PRBCSE2", "PRBCT"})
+        void allPreReleaseCodes_withRemcbyParentAndYouth_shouldRaiseErrorB(final String preReleaseCode)
+                throws Exception {
+            final String request = """
+                    {
+                      "hearingId": "h-ac2-youth-%s",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "REMCBY", "label": "REMCBY",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "%s", "label": "%s",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "Jamie", "lastName": "Taylor", "dateOfBirth": "2012-01-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0033"}
+                      ]
+                    }
+                    """.formatted(preReleaseCode, preReleaseCode, preReleaseCode);
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(1)))
+                    .andExpect(jsonPath("$.errors.validationIssues[0].affectedOffences[0].message", is(ERROR_B)));
         }
     }
 
-    // -----------------------------------------------------------------------
-    // CCIC + CCSC on same offence — both Warning D and Warning E fire
-    // -----------------------------------------------------------------------
-
+    // ------------------------------------------------------------------ AC2A
     @Nested
-    @DisplayName("CCIC and CCSC both on same offence — both Warning D and Warning E fire")
-    class CcicAndCcscBothPresent {
+    @DisplayName("AC2A — CCIC parent with pre-release child raises Error D")
+    class Ac2aCcic {
 
         @Test
-        @DisplayName("CCIC and CCSC result lines on same offence → Warning D and Warning E both present")
-        void ccicAndCcscBothPresent_should_emitBothWarningDAndE() throws Exception {
-            String request = """
+        void ccicParent_withPreRelease_shouldRaiseErrorD() throws Exception {
+            final String request = """
                     {
-                      "hearingId": "h-dual-cc",
-                      "hearingDay": "2026-11-09",
+                      "hearingId": "h1",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "CCIC", "label": "Sent to Crown Court for trial on bail",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PRBCS1", "label": "Pre-release: Surety",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "Sam", "lastName": "Patel", "dateOfBirth": "1985-03-10"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0004"}
+                      ]
+                    }
+                    """;
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(1)))
+                    .andExpect(jsonPath("$.errors.validationIssues[0].affectedOffences[0].message", is(ERROR_D)))
+                    .andExpect(jsonPath("$.errors.errorMessages", containsInAnyOrder(ERROR_D)));
+        }
+
+        @Test
+        void ccicParent_youthDefendant_shouldRaiseErrorD() throws Exception {
+            final String request = """
+                    {
+                      "hearingId": "h-g3",
+                      "hearingDay": "2026-06-15",
                       "courtType": "MAGISTRATES",
                       "resultLines": [
                         {"resultLineId": "rl1", "shortCode": "CCIC", "label": "CCIC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "CCSC", "label": "CCSC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl3", "shortCode": "PASS1", "label": "PASS1",
-                         "defendantId": "d1", "offenceId": "off-1"}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Joe", "lastName": "B",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isValid", is(true)))
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(2)))
-                    .andExpect(jsonPath(
-                            "$.warnings[?(@.ruleId=='DR-BAIL-016')].affectedOffences[*].message",
-                            hasItem(WARNING_D)))
-                    .andExpect(jsonPath(
-                            "$.warnings[?(@.ruleId=='DR-BAIL-016')].affectedOffences[*].message",
-                            hasItem(WARNING_E)));
-        }
-    }
-
-    // -----------------------------------------------------------------------
-    // AC3 — PORO1 keyword matching (English and Welsh)
-    // -----------------------------------------------------------------------
-
-    @Nested
-    @DisplayName("AC3 — PORO1 free-text keyword matching")
-    class Ac3Poro1Keyword {
-
-        @Test
-        @DisplayName("PORO1 prompt 'provide a passport' (English) → Warning A")
-        void poro1_english_passport_should_emitWarningA() throws Exception {
-            String request = """
-                    {
-                      "hearingId": "h-ac3-en",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PORO1", "label": "Other",
-                         "defendantId": "d1", "offenceId": "off-1",
-                         "prompts": [{"promptRef": "detail", "promptValue": "provide a passport"}]}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isValid", is(true)))
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].message", is(WARNING_A)));
-        }
-
-        @Test
-        @DisplayName("PORO1 prompt 'mechnïwr' (Welsh surety) → Warning A")
-        void poro1_welsh_mechniwr_should_emitWarningA() throws Exception {
-            String request = """
-                    {
-                      "hearingId": "h-ac3-cy",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PORO1", "label": "Other",
-                         "defendantId": "d1", "offenceId": "off-1",
-                         "prompts": [{"promptRef": "detail", "promptValue": "mechnïwr"}]}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isValid", is(true)))
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].message", is(WARNING_A)));
-        }
-
-        @Test
-        @DisplayName("PORO1 prompt 'find a surety' (English surety stem) → Warning A")
-        void poro1_english_surety_should_emitWarningA() throws Exception {
-            String request = """
-                    {
-                      "hearingId": "h-ac3-surety",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PORO1", "label": "Other",
-                         "defendantId": "d1", "offenceId": "off-1",
-                         "prompts": [{"promptRef": "detail", "promptValue": "find a surety of £500"}]}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isValid", is(true)))
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].message", is(WARNING_A)));
-        }
-
-        @Test
-        @DisplayName("PORO1 prompt 'lodge security' (English security stem) → Warning A")
-        void poro1_english_security_should_emitWarningA() throws Exception {
-            String request = """
-                    {
-                      "hearingId": "h-ac3-security",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PORO1", "label": "Other",
-                         "defendantId": "d1", "offenceId": "off-1",
-                         "prompts": [{"promptRef": "detail", "promptValue": "lodge security of £1000"}]}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isValid", is(true)))
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].message", is(WARNING_A)));
-        }
-
-        @Test
-        @DisplayName("PORO1 prompt 'pasbort i'w ildio' (Welsh passport/asbort stem) → Warning A")
-        void poro1_welsh_pasbort_should_emitWarningA() throws Exception {
-            String request = """
-                    {
-                      "hearingId": "h-ac3-pasbort",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PORO1", "label": "Other",
-                         "defendantId": "d1", "offenceId": "off-1",
-                         "prompts": [{"promptRef": "detail", "promptValue": "pasbort i'w ildio"}]}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isValid", is(true)))
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].message", is(WARNING_A)));
-        }
-
-        @Test
-        @DisplayName("PORO1 prompt 'sicrwydd o £500' (Welsh security stem) → Warning A")
-        void poro1_welsh_sicrwydd_should_emitWarningA() throws Exception {
-            String request = """
-                    {
-                      "hearingId": "h-ac3-sicrwydd",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PORO1", "label": "Other",
-                         "defendantId": "d1", "offenceId": "off-1",
-                         "prompts": [{"promptRef": "detail", "promptValue": "sicrwydd o £500"}]}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isValid", is(true)))
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].message", is(WARNING_A)));
-        }
-
-        @Test
-        @DisplayName("PORO1 prompt 'report to probation' (no keyword) → NO DR-BAIL-016 warning")
-        void poro1_noKeyword_should_notEmitWarning() throws Exception {
-            String request = """
-                    {
-                      "hearingId": "h-ac3-none",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PORO1", "label": "Other",
-                         "defendantId": "d1", "offenceId": "off-1",
-                         "prompts": [{"promptRef": "detail", "promptValue": "report to probation"}]}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(0)));
-        }
-    }
-
-    // -----------------------------------------------------------------------
-    // AC4 — sharing not blocked (isValid=true)
-    // -----------------------------------------------------------------------
-
-    @Nested
-    @DisplayName("AC4 — WARNING does not block sharing")
-    class Ac4SharingNotBlocked {
-
-        @Test
-        @DisplayName("triggering scenario → isValid=true (sharing proceeds)")
-        void warningScenario_should_returnIsValidTrue() throws Exception {
-            String request = """
-                    {
-                      "hearingId": "h-ac4",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PASS3", "label": "PASS3",
-                         "defendantId": "d1", "offenceId": "off-1"}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isValid", is(true)))
-                    .andExpect(jsonPath("$.errors.validationIssues", empty()))
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)));
-        }
-    }
-
-    // -----------------------------------------------------------------------
-    // AC4A — coexistence with another rule
-    // -----------------------------------------------------------------------
-
-    @Nested
-    @DisplayName("AC4A — DR-BAIL-016 coexists with DR-RESTRAO-010 (neither suppressed)")
-    class Ac4ACoexistence {
-
-        @Test
-        @DisplayName("DR-BAIL-016 + DR-RESTRAO-010 both fire → both warnings present")
-        void drBail016AndRestrainingOrder_should_bothBePresent() throws Exception {
-            String request = """
-                    {
-                      "hearingId": "h-ac4a",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
-                         "defendantId": "d1", "offenceId": "off-bail"},
-                        {"resultLineId": "rl2", "shortCode": "PASS5", "label": "PASS5",
-                         "defendantId": "d1", "offenceId": "off-bail"},
-                        {"resultLineId": "rl3", "shortCode": "RESTRAO", "label": "RESTRAO",
-                         "defendantId": "d1", "offenceId": "off-rao",
-                         "prompts": [{"promptRef": "protectedPersonsName",
-                                      "promptValue": "John Smith & Jane Smith"}]}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [
-                        {"offenceId": "off-bail", "defendantId": "d1",
-                         "offenceCode": "TH68001", "offenceTitle": "Theft",
-                         "orderIndex": 1, "bailStatus": "C"},
-                        {"offenceId": "off-rao", "defendantId": "d1",
-                         "offenceCode": "TH68002", "offenceTitle": "RAO offence",
-                         "orderIndex": 2, "bailStatus": "B"}
-                      ]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isValid", is(true)))
-                    .andExpect(jsonPath("$.errors.validationIssues", empty()))
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[?(@.ruleId=='DR-RESTRAO-010')]", hasSize(1)))
-                    .andExpect(jsonPath("$.warnings", hasSize(greaterThanOrEqualTo(2))));
-        }
-
-        @Test
-        @DisplayName("twoDefendants_drBail016ForD1_drRestraoForD2_should_bothBePresent")
-        void twoDefendants_drBail016ForD1_drRestraoForD2_should_bothBePresent() throws Exception {
-            String request = """
-                    {
-                      "hearingId": "h-ac4a-multi-def",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
-                         "defendantId": "d1", "offenceId": "off-bail"},
-                        {"resultLineId": "rl2", "shortCode": "PASS5", "label": "PASS5",
-                         "defendantId": "d1", "offenceId": "off-bail"},
-                        {"resultLineId": "rl3", "shortCode": "RESTRAO", "label": "RESTRAO",
-                         "defendantId": "d2", "offenceId": "off-rao",
-                         "prompts": [{"promptRef": "protectedPersonsName",
-                                      "promptValue": "John Smith & Jane Smith"}]}
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PRBCS2", "label": "PRBCS2",
+                         "defendantId": "d1", "offenceId": "off1"}
                       ],
                       "defendants": [
-                        {"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                         "dateOfBirth": "1990-01-01"},
-                        {"defendantId": "d2", "firstName": "John", "lastName": "Smith",
-                         "dateOfBirth": "1985-01-01"}
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "Jamie", "lastName": "Taylor", "dateOfBirth": "2012-01-01"}
                       ],
                       "offences": [
-                        {"offenceId": "off-bail", "defendantId": "d1",
-                         "offenceCode": "TH68001", "offenceTitle": "Theft",
-                         "orderIndex": 1, "bailStatus": "C"},
-                        {"offenceId": "off-rao", "defendantId": "d2",
-                         "offenceCode": "TH68002", "offenceTitle": "RAO offence",
-                         "orderIndex": 2, "bailStatus": "B"}
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0019"}
                       ]
                     }
                     """;
 
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
+            performValidate(request)
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isValid", is(true)))
-                    .andExpect(jsonPath("$.errors.validationIssues", empty()))
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[?(@.ruleId=='DR-RESTRAO-010')]", hasSize(1)))
-                    .andExpect(jsonPath(
-                            "$.warnings[?(@.ruleId=='DR-BAIL-016')].affectedOffences[*].offenceId",
-                            hasItem("off-bail")))
-                    .andExpect(jsonPath(
-                            "$.warnings[?(@.ruleId=='DR-RESTRAO-010')].affectedOffences[*].offenceId",
-                            hasItem("off-rao")));
-        }
-    }
-
-    // -----------------------------------------------------------------------
-    // AC5 — no warning when trigger conditions absent
-    // -----------------------------------------------------------------------
-
-    @Nested
-    @DisplayName("AC5 — no warning when trigger conditions absent")
-    class Ac5NoWarning {
-
-        @Test
-        @DisplayName("bailStatus=B — not custodial → no DR-BAIL-016 warning")
-        void bailStatusB_should_notEmitWarning() throws Exception {
-            String request = """
-                    {
-                      "hearingId": "h-ac5-status",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PASS5", "label": "PASS5",
-                         "defendantId": "d1", "offenceId": "off-1"}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "B"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(0)));
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(1)))
+                    // CCIC condition fires regardless of age → Error D not Error B
+                    .andExpect(jsonPath("$.errors.validationIssues[0].affectedOffences[0].message", is(ERROR_D)))
+                    .andExpect(jsonPath("$.errors.errorMessages", containsInAnyOrder(ERROR_D)));
         }
 
         @Test
-        @DisplayName("bailStatus=C, result=RIB (non-conditional) → no DR-BAIL-016 warning")
-        void nonConditionalResult_should_notEmitWarning() throws Exception {
-            String request = """
+        void ccicParent_noDobDefendant_shouldRaiseErrorD() throws Exception {
+            final String request = """
                     {
-                      "hearingId": "h-ac5-result",
-                      "hearingDay": "2026-11-09",
+                      "hearingId": "h-ac2a-nodob",
+                      "hearingDay": "2026-06-15",
                       "courtType": "MAGISTRATES",
                       "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RIB", "label": "RIB",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PASS5", "label": "PASS5",
-                         "defendantId": "d1", "offenceId": "off-1"}
+                        {"resultLineId": "rl1", "shortCode": "CCIC", "label": "CCIC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PRBCSE2", "label": "PRBCSE2",
+                         "defendantId": "d1", "offenceId": "off1"}
                       ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "Unknown", "lastName": "Person"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0031"}
+                      ]
                     }
                     """;
 
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
+            // CCIC fires regardless of age/DOB → Error D even with no date of birth
+            performValidate(request)
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(0)));
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(1)))
+                    .andExpect(jsonPath("$.errors.validationIssues[0].affectedOffences[0].message", is(ERROR_D)))
+                    .andExpect(jsonPath("$.errors.errorMessages", containsInAnyOrder(ERROR_D)));
         }
 
-        @Test
-        @DisplayName("bailStatus=C, result=RC but no trigger bail condition → no warning")
-        void noTriggerBailCondition_should_notEmitWarning() throws Exception {
-            String request = """
-                    {
-                      "hearingId": "h-ac5-no-cond",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
-                         "defendantId": "d1", "offenceId": "off-1"}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(0)));
-        }
-    }
-
-    // -----------------------------------------------------------------------
-    // FR-010 — warning appears only at offence level, not hearing/defendant level
-    // -----------------------------------------------------------------------
-
-    @Nested
-    @DisplayName("FR-010 — DR-BAIL-016 warns at offence level only")
-    class Fr010OffenceLevelOnly {
-
-        @Test
-        @DisplayName("triggering scenario — DR-BAIL-016 appears only in affectedOffences, not in top-level errors")
-        void warning_should_appear_only_in_affectedOffences() throws Exception {
-            String request = """
-                    {
-                      "hearingId": "h-fr010",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PASS5", "label": "PASS5",
-                         "defendantId": "d1", "offenceId": "off-1"}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isValid", is(true)))
-                    .andExpect(jsonPath("$.errors.validationIssues", empty()))
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].validationLevel", is("OFFENCE")))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences", hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].offenceId", is("off-1")))
-                    // DR-BAIL-016 must NOT appear as a top-level defendant-level item
-                    .andExpect(jsonPath("$.warnings[?(@.ruleId=='DR-BAIL-016' && @.validationLevel=='DEFENDANT')]", hasSize(0)))
-                    .andExpect(jsonPath("$.warnings[?(@.ruleId=='DR-BAIL-016' && @.validationLevel=='HEARING')]", hasSize(0)));
-        }
-    }
-
-    // -----------------------------------------------------------------------
-    // Multiple offences — only qualifying offence warns
-    // -----------------------------------------------------------------------
-
-    // -----------------------------------------------------------------------
-    // AC1 parameterized — all 6 result codes, all 10 trigger codes, all 3 bail statuses
-    // -----------------------------------------------------------------------
-
-    @Nested
-    @DisplayName("AC1 — all 6 conditional bail result codes → Warning A")
-    class Ac1AllResultCodes {
-
-        @ParameterizedTest(name = "result=''{0}'' → Warning A")
-        @ValueSource(strings = {"RC", "RCBV", "BAILREVC", "REMCB", "REMCBY", "RCCCB"})
-        @DisplayName("all conditional bail result codes → Warning A for adult in custody")
-        void allConditionalBailResultCodes_adult_should_emitWarningA(String resultCode)
+        @ParameterizedTest(name = "{0} with CCIC parent raises Error D")
+        @ValueSource(strings = {
+            "PREBC", "PRBCO", "PRBCP1", "PRBCP2", "PRBCP3", "PRBCP4", "PRBCP5", "PRBCP6",
+            "PRBCP7", "PRBCP8", "PRBCS1", "PRBCS2", "PRBCS3", "PRBCSE1", "PRBCSE2", "PRBCT"})
+        void allPreReleaseCodes_withCcicParent_shouldRaiseErrorD(final String preReleaseCode)
                 throws Exception {
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(adultCustodialJson(
-                                    "h-ac1-code-" + resultCode.toLowerCase(Locale.ROOT),
-                                    resultCode, "PASS1", "C")))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].message", is(WARNING_A)));
-        }
-    }
-
-    @Nested
-    @DisplayName("AC1 — all 10 named trigger bail condition codes → Warning A")
-    class Ac1AllTriggerCodes {
-
-        @ParameterizedTest(name = "trigger=''{0}'' → Warning A")
-        @ValueSource(strings = {"PASS1", "PASS2", "PASS3", "PASS4", "PASS5",
-            "PASS6", "PASS7", "PASS8", "PORSC", "PORS"})
-        @DisplayName("all named trigger bail condition codes → Warning A for adult in custody")
-        void allNamedTriggerCodes_adult_should_emitWarningA(String triggerCode) throws Exception {
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(adultCustodialJson(
-                                    "h-ac1-trig-" + triggerCode.toLowerCase(Locale.ROOT),
-                                    "RC", triggerCode, "C")))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].message", is(WARNING_A)));
-        }
-    }
-
-    @Nested
-    @DisplayName("AC1 — all 3 custodial bail statuses (C, L, S) trigger warning")
-    class Ac1AllCustodialStatuses {
-
-        @ParameterizedTest(name = "bailStatus=''{0}'' → Warning fires")
-        @ValueSource(strings = {"C", "L", "S"})
-        @DisplayName("bailStatus C, L, S all qualify as custodial → Warning A for adult")
-        void allCustodialBailStatuses_should_emitWarning(String bailStatus) throws Exception {
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(adultCustodialJson(
-                                    "h-ac1-status-" + bailStatus.toLowerCase(Locale.ROOT),
-                                    "RC", "PASS1", bailStatus)))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)));
-        }
-    }
-
-    // -----------------------------------------------------------------------
-    // Null bailStatus — fail-open (FR-011)
-    // -----------------------------------------------------------------------
-
-    @Nested
-    @DisplayName("Null bailStatus — fail-open (FR-011)")
-    class NullBailStatusFailOpen {
-
-        @Test
-        @DisplayName("offence with no bailStatus field → no DR-BAIL-016 warning")
-        void nullBailStatus_should_notEmitWarning() throws Exception {
-            String request = """
+            final String request = """
                     {
-                      "hearingId": "h-ac7",
-                      "hearingDay": "2026-11-09",
+                      "hearingId": "h-ac2a-all-%s",
+                      "hearingDay": "2026-06-15",
                       "courtType": "MAGISTRATES",
                       "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PASS5", "label": "PASS5",
-                         "defendantId": "d1", "offenceId": "off-1"}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(0)));
-        }
-    }
-
-    // -----------------------------------------------------------------------
-    // Multiple defendants and offences — each defendant's qualifying offence warns
-    // -----------------------------------------------------------------------
-
-    @Nested
-    @DisplayName("Multiple defendants — each qualifying offence emits its own warning")
-    class MultipleDefendantsAndOffences {
-
-        @Test
-        @DisplayName("twoDefendantsTwoQualifyingOffences_should_emitWarningForEach")
-        void twoDefendantsTwoQualifyingOffences_should_emitWarningForEach() throws Exception {
-            String request = """
-                    {
-                      "hearingId": "h-multi-def",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PASS1", "label": "PASS1",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl3", "shortCode": "RCBV", "label": "RCBV",
-                         "defendantId": "d2", "offenceId": "off-2"},
-                        {"resultLineId": "rl4", "shortCode": "PASS2", "label": "PASS2",
-                         "defendantId": "d2", "offenceId": "off-2"}
+                        {"resultLineId": "rl1", "shortCode": "CCIC", "label": "CCIC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "%s", "label": "%s",
+                         "defendantId": "d1", "offenceId": "off1"}
                       ],
                       "defendants": [
-                        {"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                         "dateOfBirth": "1990-01-01"},
-                        {"defendantId": "d2", "firstName": "John", "lastName": "Smith",
-                         "dateOfBirth": "1985-06-15"}
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "Sam", "lastName": "Patel", "dateOfBirth": "1985-03-10"}
                       ],
                       "offences": [
-                        {"offenceId": "off-1", "defendantId": "d1",
-                         "offenceCode": "TH68001", "offenceTitle": "Theft A",
-                         "orderIndex": 1, "bailStatus": "C"},
-                        {"offenceId": "off-2", "defendantId": "d2",
-                         "offenceCode": "TH68002", "offenceTitle": "Theft B",
-                         "orderIndex": 2, "bailStatus": "C"}
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0034"}
+                      ]
+                    }
+                    """.formatted(preReleaseCode, preReleaseCode, preReleaseCode);
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(1)))
+                    .andExpect(jsonPath("$.errors.validationIssues[0].affectedOffences[0].message", is(ERROR_D)));
+        }
+    }
+
+    // ------------------------------------------------------------------ AC2B
+    @Nested
+    @DisplayName("AC2B — CCSC parent with pre-release child raises Error E")
+    class Ac2bCcsc {
+
+        @Test
+        void ccscParent_withPreRelease_shouldRaiseErrorE() throws Exception {
+            final String request = """
+                    {
+                      "hearingId": "h1",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "CCSC", "label": "Committed to Crown Court for sentence on bail",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PRBCT", "label": "Pre-release: Telephone number",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "Chris", "lastName": "Brown", "dateOfBirth": "1995-07-22"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0005"}
                       ]
                     }
                     """;
 
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
+            performValidate(request)
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isValid", is(true)))
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(2)))
-                    // each warning covers exactly one offence — proves the mapping is 1-to-1
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences", hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[1].affectedOffences", hasSize(1)))
-                    .andExpect(jsonPath(
-                            "$.warnings[?(@.ruleId=='DR-BAIL-016')].affectedOffences[*].offenceId",
-                            hasItem("off-1")))
-                    .andExpect(jsonPath(
-                            "$.warnings[?(@.ruleId=='DR-BAIL-016')].affectedOffences[*].offenceId",
-                            hasItem("off-2")));
-        }
-    }
-
-    // -----------------------------------------------------------------------
-    // Trigger → amend → resubmit
-    // -----------------------------------------------------------------------
-
-    @Nested
-    @DisplayName("Trigger / amend / resubmit — removing a trigger suppresses the warning")
-    class TriggerAmendResubmit {
-
-        @Test
-        @DisplayName("removeNamedTriggerCode_should_suppressWarning")
-        void removeNamedTriggerCode_should_suppressWarning() throws Exception {
-            String withTrigger = """
-                    {
-                      "hearingId": "h-amend-trigger-a",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PASS5", "label": "PASS5",
-                         "defendantId": "d1", "offenceId": "off-1"}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(withTrigger))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)));
-
-            String withoutTrigger = """
-                    {
-                      "hearingId": "h-amend-trigger-b",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
-                         "defendantId": "d1", "offenceId": "off-1"}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(withoutTrigger))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(0)));
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(1)))
+                    .andExpect(jsonPath("$.errors.validationIssues[0].affectedOffences[0].message", is(ERROR_E)))
+                    .andExpect(jsonPath("$.errors.errorMessages", containsInAnyOrder(ERROR_E)));
         }
 
         @Test
-        @DisplayName("changeConditionalResultToNonConditional_should_suppressWarning")
-        void changeConditionalResultToNonConditional_should_suppressWarning() throws Exception {
-            String withConditional = """
+        void ccscParent_youthDefendant_shouldRaiseErrorE() throws Exception {
+            final String request = """
                     {
-                      "hearingId": "h-amend-result-a",
-                      "hearingDay": "2026-11-09",
+                      "hearingId": "h-g4",
+                      "hearingDay": "2026-06-15",
                       "courtType": "MAGISTRATES",
                       "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PASS5", "label": "PASS5",
-                         "defendantId": "d1", "offenceId": "off-1"}
+                        {"resultLineId": "rl1", "shortCode": "CCSC", "label": "CCSC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PRBCS3", "label": "PRBCS3",
+                         "defendantId": "d1", "offenceId": "off1"}
                       ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(withConditional))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)));
-
-            String withNonConditional = """
-                    {
-                      "hearingId": "h-amend-result-b",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RIB", "label": "RIB",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PASS5", "label": "PASS5",
-                         "defendantId": "d1", "offenceId": "off-1"}
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "Jamie", "lastName": "Taylor", "dateOfBirth": "2012-01-01"}
                       ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(withNonConditional))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(0)));
-        }
-
-        @Test
-        @DisplayName("replacePoro1KeywordWithNonKeyword_should_suppressWarning")
-        void replacePoro1KeywordWithNonKeyword_should_suppressWarning() throws Exception {
-            String withKeyword = """
-                    {
-                      "hearingId": "h-amend-poro1-a",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PORO1", "label": "PORO1",
-                         "defendantId": "d1", "offenceId": "off-1",
-                         "prompts": [{"promptRef": "detail", "promptValue": "provide a passport"}]}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(withKeyword))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)));
-
-            String withNonKeyword = """
-                    {
-                      "hearingId": "h-amend-poro1-b",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
-                         "defendantId": "d1", "offenceId": "off-1"},
-                        {"resultLineId": "rl2", "shortCode": "PORO1", "label": "PORO1",
-                         "defendantId": "d1", "offenceId": "off-1",
-                         "prompts": [{"promptRef": "detail", "promptValue": "report to probation"}]}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                      "dateOfBirth": "1990-01-01"}],
-                      "offences": [{"offenceId": "off-1", "defendantId": "d1",
-                                    "offenceCode": "TH68001", "offenceTitle": "Theft",
-                                    "orderIndex": 1, "bailStatus": "C"}]
-                    }
-                    """;
-
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(withNonKeyword))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(0)));
-        }
-    }
-
-    // -----------------------------------------------------------------------
-    // Multiple offences — only qualifying offence warns
-    // -----------------------------------------------------------------------
-
-    @Nested
-    @DisplayName("Multiple offences — only qualifying offence produces warning")
-    class MultipleOffences {
-
-        @Test
-        @DisplayName("two offences, only one is custodial with trigger → warning on qualifying only")
-        void mixedOffences_should_warnOnlyForQualifyingOffence() throws Exception {
-            String request = """
-                    {
-                      "hearingId": "h-multi",
-                      "hearingDay": "2026-11-09",
-                      "courtType": "MAGISTRATES",
-                      "resultLines": [
-                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
-                         "defendantId": "d1", "offenceId": "off-cust"},
-                        {"resultLineId": "rl2", "shortCode": "PASS5", "label": "PASS5",
-                         "defendantId": "d1", "offenceId": "off-cust"},
-                        {"resultLineId": "rl3", "shortCode": "FO", "label": "FO",
-                         "defendantId": "d1", "offenceId": "off-bail"}
-                      ],
-                      "defendants": [{"defendantId": "d1", "firstName": "Jane", "lastName": "Doe",
-                                      "dateOfBirth": "1990-01-01"}],
                       "offences": [
-                        {"offenceId": "off-cust", "defendantId": "d1",
-                         "offenceCode": "TH68001", "offenceTitle": "Theft A",
-                         "orderIndex": 1, "bailStatus": "C"},
-                        {"offenceId": "off-bail", "defendantId": "d1",
-                         "offenceCode": "TH68002", "offenceTitle": "Theft B",
-                         "orderIndex": 2, "bailStatus": "B"}
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0020"}
                       ]
                     }
                     """;
 
-            mockMvc.perform(post(VALIDATE_URL)
-                            .header("CJSCPPUID", "test-user")
-                            .header("CPP-ACTION", "validation-service.validate")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(request))
+            performValidate(request)
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isValid", is(true)))
-                    .andExpect(jsonPath(DR_BAIL_016_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences[0].offenceId", is("off-cust")))
-                    .andExpect(jsonPath("$.warnings[0].affectedOffences",
-                            not(hasItem(hasItem("off-bail")))));
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(1)))
+                    // CCSC condition fires regardless of age → Error E not Error B
+                    .andExpect(jsonPath("$.errors.validationIssues[0].affectedOffences[0].message", is(ERROR_E)))
+                    .andExpect(jsonPath("$.errors.errorMessages", containsInAnyOrder(ERROR_E)));
+        }
+
+        @Test
+        void ccscParent_noDobDefendant_shouldRaiseErrorE() throws Exception {
+            final String request = """
+                    {
+                      "hearingId": "h-ac2b-nodob",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "CCSC", "label": "CCSC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PRBCT", "label": "PRBCT",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "Unknown", "lastName": "Person"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0032"}
+                      ]
+                    }
+                    """;
+
+            // CCSC fires regardless of age/DOB → Error E even with no date of birth
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(1)))
+                    .andExpect(jsonPath("$.errors.validationIssues[0].affectedOffences[0].message", is(ERROR_E)))
+                    .andExpect(jsonPath("$.errors.errorMessages", containsInAnyOrder(ERROR_E)));
+        }
+
+        @ParameterizedTest(name = "{0} with CCSC parent raises Error E")
+        @ValueSource(strings = {
+            "PREBC", "PRBCO", "PRBCP1", "PRBCP2", "PRBCP3", "PRBCP4", "PRBCP5", "PRBCP6",
+            "PRBCP7", "PRBCP8", "PRBCS1", "PRBCS2", "PRBCS3", "PRBCSE1", "PRBCSE2", "PRBCT"})
+        void allPreReleaseCodes_withCcscParent_shouldRaiseErrorE(final String preReleaseCode)
+                throws Exception {
+            final String request = """
+                    {
+                      "hearingId": "h-ac2b-all-%s",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "CCSC", "label": "CCSC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "%s", "label": "%s",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "Chris", "lastName": "Brown", "dateOfBirth": "1995-07-22"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0035"}
+                      ]
+                    }
+                    """.formatted(preReleaseCode, preReleaseCode, preReleaseCode);
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(1)))
+                    .andExpect(jsonPath("$.errors.validationIssues[0].affectedOffences[0].message", is(ERROR_E)));
+        }
+    }
+
+    // ------------------------------------------------------------------ AC3
+    @Nested
+    @DisplayName("AC3 — Multi-defendant: 'This affects' names affected defendants")
+    class Ac3MultiDefendant {
+
+        @Test
+        void twoAdultDefendantsBothTriggered_errorSummaryNamesBoth() throws Exception {
+            final String request = """
+                    {
+                      "hearingId": "h1",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC", "label": "PREBC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl3", "shortCode": "RC", "label": "RC",
+                         "defendantId": "d2", "offenceId": "off2"},
+                        {"resultLineId": "rl4", "shortCode": "PREBC", "label": "PREBC",
+                         "defendantId": "d2", "offenceId": "off2"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "John", "lastName": "Smith", "dateOfBirth": "1990-01-01"},
+                        {"defendantId": "d2", "masterDefendantId": "d2",
+                         "firstName": "Jane", "lastName": "Jones", "dateOfBirth": "1992-06-15"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft 1", "orderIndex": 1, "caseUrn": "32AH0006"},
+                        {"offenceId": "off2", "defendantId": "d2", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft 2", "orderIndex": 2, "caseUrn": "32AH0006"}
+                      ]
+                    }
+                    """;
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(2)))
+                    .andExpect(jsonPath("$.errors.errorMessages", hasSize(1)))
+                    .andExpect(jsonPath("$.errors.errorMessages[0]",
+                            is(ERROR_A + " This affects: John Smith and Jane Jones.")));
+        }
+
+        @Test
+        void twoDefendantsOnlyOneTriggers_summaryNamesOnlyAffected() throws Exception {
+            final String request = """
+                    {
+                      "hearingId": "h1",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC", "label": "PREBC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl3", "shortCode": "IMP", "label": "IMP",
+                         "defendantId": "d2", "offenceId": "off2"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "John", "lastName": "Smith", "dateOfBirth": "1990-01-01"},
+                        {"defendantId": "d2", "masterDefendantId": "d2",
+                         "firstName": "Jane", "lastName": "Jones", "dateOfBirth": "1988-03-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0007"},
+                        {"offenceId": "off2", "defendantId": "d2", "offenceCode": "AS001",
+                         "offenceTitle": "Assault", "orderIndex": 2, "caseUrn": "32AH0007"}
+                      ]
+                    }
+                    """;
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(1)))
+                    .andExpect(jsonPath("$.errors.errorMessages[0]",
+                            is(ERROR_A + " This affects: John Smith.")));
+        }
+
+        @Test
+        void threeAdultDefendantsAllTriggered_errorSummaryNamesAllThree() throws Exception {
+            final String request = """
+                    {
+                      "hearingId": "h-g5",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC", "label": "PREBC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl3", "shortCode": "RC", "label": "RC",
+                         "defendantId": "d2", "offenceId": "off2"},
+                        {"resultLineId": "rl4", "shortCode": "PREBC", "label": "PREBC",
+                         "defendantId": "d2", "offenceId": "off2"},
+                        {"resultLineId": "rl5", "shortCode": "RC", "label": "RC",
+                         "defendantId": "d3", "offenceId": "off3"},
+                        {"resultLineId": "rl6", "shortCode": "PREBC", "label": "PREBC",
+                         "defendantId": "d3", "offenceId": "off3"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "John", "lastName": "Smith", "dateOfBirth": "1990-01-01"},
+                        {"defendantId": "d2", "masterDefendantId": "d2",
+                         "firstName": "Jane", "lastName": "Jones", "dateOfBirth": "1992-06-15"},
+                        {"defendantId": "d3", "masterDefendantId": "d3",
+                         "firstName": "Chris", "lastName": "Brown", "dateOfBirth": "1995-03-20"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft 1", "orderIndex": 1, "caseUrn": "32AH0021"},
+                        {"offenceId": "off2", "defendantId": "d2", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft 2", "orderIndex": 2, "caseUrn": "32AH0021"},
+                        {"offenceId": "off3", "defendantId": "d3", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft 3", "orderIndex": 3, "caseUrn": "32AH0021"}
+                      ]
+                    }
+                    """;
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(3)))
+                    .andExpect(jsonPath("$.errors.errorMessages", hasSize(1)))
+                    .andExpect(jsonPath("$.errors.errorMessages[0]",
+                            is(ERROR_A + " This affects: John Smith, Jane Jones and Chris Brown.")));
+        }
+    }
+
+    // ------------------------------------------------------------------ AC4
+    @Nested
+    @DisplayName("AC4 — Mixed adult+youth: Error C summary with age-specific inline")
+    class Ac4MixedHearing {
+
+        @Test
+        void adultAndYouthBothTriggered_singleErrorCSummaryWithBothNames() throws Exception {
+            final String request = """
+                    {
+                      "hearingId": "h1",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC", "label": "PREBC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl3", "shortCode": "REMCBY", "label": "REMCBY",
+                         "defendantId": "d2", "offenceId": "off2"},
+                        {"resultLineId": "rl4", "shortCode": "PRBCO", "label": "PRBCO",
+                         "defendantId": "d2", "offenceId": "off2"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "John", "lastName": "Smith", "dateOfBirth": "1990-01-01"},
+                        {"defendantId": "d2", "masterDefendantId": "d2",
+                         "firstName": "Jamie", "lastName": "Taylor", "dateOfBirth": "2012-01-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft 1", "orderIndex": 1, "caseUrn": "32AH0008"},
+                        {"offenceId": "off2", "defendantId": "d2", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft 2", "orderIndex": 2, "caseUrn": "32AH0008"}
+                      ]
+                    }
+                    """;
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    // Two inline issues: one per triggered offence
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(2)))
+                    // Inline for adult → Error A
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.affectedOffences[0].offenceId=='off1')].affectedOffences[0].message",
+                            hasItem(ERROR_A)))
+                    // Inline for youth → Error B
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.affectedOffences[0].offenceId=='off2')].affectedOffences[0].message",
+                            hasItem(ERROR_B)))
+                    // One combined Error C summary with both names
+                    .andExpect(jsonPath("$.errors.errorMessages", hasSize(1)))
+                    .andExpect(jsonPath("$.errors.errorMessages[0]",
+                            is(ERROR_C + " This affects: John Smith and Jamie Taylor.")));
+        }
+    }
+
+    // ------------------------------------------------------------------ AC4A
+    @Nested
+    @DisplayName("AC4A — Multiple parent types produce separate summary entries")
+    class Ac4aMultipleParentTypes {
+
+        @Test
+        void remandBailAndCcicBothTrigger_twoSeparateSummaryEntries() throws Exception {
+            final String request = """
+                    {
+                      "hearingId": "h1",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC", "label": "PREBC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl3", "shortCode": "CCIC", "label": "CCIC",
+                         "defendantId": "d2", "offenceId": "off2"},
+                        {"resultLineId": "rl4", "shortCode": "PRBCO", "label": "PRBCO",
+                         "defendantId": "d2", "offenceId": "off2"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "John", "lastName": "Smith", "dateOfBirth": "1990-01-01"},
+                        {"defendantId": "d2", "masterDefendantId": "d2",
+                         "firstName": "Sam", "lastName": "Patel", "dateOfBirth": "1985-05-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft 1", "orderIndex": 1, "caseUrn": "32AH0009"},
+                        {"offenceId": "off2", "defendantId": "d2", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft 2", "orderIndex": 2, "caseUrn": "32AH0009"}
+                      ]
+                    }
+                    """;
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(2)))
+                    .andExpect(jsonPath("$.errors.errorMessages", hasSize(2)))
+                    .andExpect(jsonPath("$.errors.errorMessages",
+                            containsInAnyOrder(
+                                    ERROR_A + " This affects: John Smith.",
+                                    ERROR_D + " This affects: Sam Patel.")));
+        }
+
+        @Test
+        void remandBailAndCcscBothTrigger_twoSeparateSummaryEntries() throws Exception {
+            final String request = """
+                    {
+                      "hearingId": "h-g12",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC", "label": "PREBC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl3", "shortCode": "CCSC", "label": "CCSC",
+                         "defendantId": "d2", "offenceId": "off2"},
+                        {"resultLineId": "rl4", "shortCode": "PRBCT", "label": "PRBCT",
+                         "defendantId": "d2", "offenceId": "off2"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "John", "lastName": "Smith", "dateOfBirth": "1990-01-01"},
+                        {"defendantId": "d2", "masterDefendantId": "d2",
+                         "firstName": "Jane", "lastName": "Doe", "dateOfBirth": "1988-07-14"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft 1", "orderIndex": 1, "caseUrn": "32AH0030"},
+                        {"offenceId": "off2", "defendantId": "d2", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft 2", "orderIndex": 2, "caseUrn": "32AH0030"}
+                      ]
+                    }
+                    """;
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(2)))
+                    .andExpect(jsonPath("$.errors.errorMessages", hasSize(2)))
+                    .andExpect(jsonPath("$.errors.errorMessages",
+                            containsInAnyOrder(
+                                    ERROR_A + " This affects: John Smith.",
+                                    ERROR_E + " This affects: Jane Doe.")));
+        }
+
+        @Test
+        void allThreeVariants_threeSummaryEntries() throws Exception {
+            // d1 RC+PREBC → Error A, d2 CCIC+PRBCO → Error D, d3 CCSC+PRBCT → Error E
+            final String request = """
+                    {
+                      "hearingId": "h-ac4a-three",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "RC",   "label": "RC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC","label": "PREBC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl3", "shortCode": "CCIC", "label": "CCIC",
+                         "defendantId": "d2", "offenceId": "off2"},
+                        {"resultLineId": "rl4", "shortCode": "PRBCO","label": "PRBCO",
+                         "defendantId": "d2", "offenceId": "off2"},
+                        {"resultLineId": "rl5", "shortCode": "CCSC", "label": "CCSC",
+                         "defendantId": "d3", "offenceId": "off3"},
+                        {"resultLineId": "rl6", "shortCode": "PRBCT","label": "PRBCT",
+                         "defendantId": "d3", "offenceId": "off3"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "John",  "lastName": "Smith",  "dateOfBirth": "1990-01-01"},
+                        {"defendantId": "d2", "masterDefendantId": "d2",
+                         "firstName": "Sam",   "lastName": "Patel",  "dateOfBirth": "1985-05-01"},
+                        {"defendantId": "d3", "masterDefendantId": "d3",
+                         "firstName": "Chris", "lastName": "Brown",  "dateOfBirth": "1995-07-22"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft 1", "orderIndex": 1, "caseUrn": "32AH0033"},
+                        {"offenceId": "off2", "defendantId": "d2", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft 2", "orderIndex": 2, "caseUrn": "32AH0033"},
+                        {"offenceId": "off3", "defendantId": "d3", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft 3", "orderIndex": 3, "caseUrn": "32AH0033"}
+                      ]
+                    }
+                    """;
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(3)))
+                    .andExpect(jsonPath("$.errors.errorMessages", hasSize(3)))
+                    .andExpect(jsonPath("$.errors.errorMessages",
+                            containsInAnyOrder(
+                                    ERROR_A + " This affects: John Smith.",
+                                    ERROR_D + " This affects: Sam Patel.",
+                                    ERROR_E + " This affects: Chris Brown.")));
+        }
+
+        @Test
+        void sameDefendantDifferentOffences_remandAndCcsc_twoSummaryEntries() throws Exception {
+            // Single adult defendant: RC+PREBC on off1 fires Error A, CCSC+PRBCO on off2 fires Error E.
+            final String request = """
+                    {
+                      "hearingId": "h-ac4a-samedef",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "RC",   "label": "RC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC","label": "PREBC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl3", "shortCode": "CCSC", "label": "CCSC",
+                         "defendantId": "d1", "offenceId": "off2"},
+                        {"resultLineId": "rl4", "shortCode": "PRBCO","label": "PRBCO",
+                         "defendantId": "d1", "offenceId": "off2"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "John", "lastName": "Smith", "dateOfBirth": "1990-01-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft 1", "orderIndex": 1, "caseUrn": "32AH0034"},
+                        {"offenceId": "off2", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft 2", "orderIndex": 2, "caseUrn": "32AH0034"}
+                      ]
+                    }
+                    """;
+
+            // Single defendant: no "This affects:" suffix (appended only when hearing has > 1 defendant)
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(2)))
+                    .andExpect(jsonPath("$.errors.errorMessages", hasSize(2)))
+                    .andExpect(jsonPath("$.errors.errorMessages", containsInAnyOrder(ERROR_A, ERROR_E)));
+        }
+    }
+
+    // ------------------------------------------------------------------ AC5A
+    @Nested
+    @DisplayName("AC5A — Coexists with other rule errors without suppression")
+    class Ac5aAlongsideOtherErrors {
+
+        @Test
+        void drBail015AndDrSent001BothTriggered_neitherSuppressed() throws Exception {
+            // DR-SENT-001 fires a WARNING when a defendant has two or more custodial results and
+            // one of them has both isConcurrent=true AND consecutiveToOffence set simultaneously
+            // (hasBothCount > 0). DR-BAIL-015 fires an ERROR on the separate RC+PREBC offence.
+            final String request = """
+                    {
+                      "hearingId": "h1",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC", "label": "PREBC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl3", "shortCode": "IMP", "label": "IMP",
+                         "defendantId": "d2", "offenceId": "off2"},
+                        {"resultLineId": "rl4", "shortCode": "IMP", "label": "IMP",
+                         "defendantId": "d2", "offenceId": "off3",
+                         "isConcurrent": true, "consecutiveToOffence": "off2"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "John", "lastName": "Smith", "dateOfBirth": "1990-01-01"},
+                        {"defendantId": "d2", "masterDefendantId": "d2",
+                         "firstName": "Alex", "lastName": "Green"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0010"},
+                        {"offenceId": "off2", "defendantId": "d2", "offenceCode": "AS001",
+                         "offenceTitle": "Assault", "orderIndex": 2, "caseUrn": "32AH0010"},
+                        {"offenceId": "off3", "defendantId": "d2", "offenceCode": "RS001",
+                         "offenceTitle": "Other", "orderIndex": 3, "caseUrn": "32AH0010"}
+                      ]
+                    }
+                    """;
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(1)))
+                    .andExpect(jsonPath("$.warnings[?(@.ruleId=='DR-SENT-001')]", hasSize(1)));
+        }
+
+        @Test
+        void drBail015AndDrAge007BothErrors_bothInErrorSummary() throws Exception {
+            // d1 age 20 on hearing day (DOB 2006-01-01): adult for DR-BAIL-015 (≥18),
+            // under-21 for DR-AGE-007. RC+PREBC on off1 fires both separately.
+            final String request = """
+                    {
+                      "hearingId": "h-ac5a-age007",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "RC",  "label": "RC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC","label": "PREBC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl3", "shortCode": "IMP", "label": "Imprisonment",
+                         "defendantId": "d1", "offenceId": "off2"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "Young", "lastName": "Adult", "dateOfBirth": "2006-01-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0035"},
+                        {"offenceId": "off2", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft 2", "orderIndex": 2, "caseUrn": "32AH0035"}
+                      ]
+                    }
+                    """;
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(1)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='DR-AGE-007')]", hasSize(1)))
+                    .andExpect(jsonPath("$.errors.errorMessages", hasSize(2)))
+                    .andExpect(jsonPath("$.errors.errorMessages", hasItem(ERROR_A)));
+        }
+    }
+
+    // ------------------------------------------------------------------ AC7
+    @Nested
+    @DisplayName("AC7 — Error cleared when pre-release child is removed")
+    class Ac7ClearedWhenCorrected {
+
+        @Test
+        void correctedToRib_shouldClearError() throws Exception {
+            // First confirm the error fires
+            performValidate("""
+                    {
+                      "hearingId": "h1",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC", "label": "PREBC",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "John", "lastName": "Smith", "dateOfBirth": "1990-01-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0011"}
+                      ]
+                    }
+                    """)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(1)));
+
+            // Then confirm the corrected request (parent changed to RIB) clears the error
+            performValidate("""
+                    {
+                      "hearingId": "h1",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "RIB", "label": "Remanded in custody with bail direction",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC", "label": "PREBC",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "John", "lastName": "Smith", "dateOfBirth": "1990-01-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0011"}
+                      ]
+                    }
+                    """)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", empty()));
+        }
+
+        @Test
+        void youthCorrectedToRilab_shouldClearError() throws Exception {
+            performValidate("""
+                    {
+                      "hearingId": "h-g6a",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "REMCBY", "label": "REMCBY",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC", "label": "PREBC",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "Jamie", "lastName": "Taylor", "dateOfBirth": "2012-01-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0022"}
+                      ]
+                    }
+                    """)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(1)));
+
+            performValidate("""
+                    {
+                      "hearingId": "h-g6a",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "RILAB", "label": "RILAB",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC", "label": "PREBC",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "Jamie", "lastName": "Taylor", "dateOfBirth": "2012-01-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0022"}
+                      ]
+                    }
+                    """)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", empty()));
+        }
+
+        @Test
+        void ccicCorrectedToCciib_shouldClearError() throws Exception {
+            performValidate("""
+                    {
+                      "hearingId": "h-g6b",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "CCIC", "label": "CCIC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PRBCS1", "label": "PRBCS1",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "Sam", "lastName": "Patel", "dateOfBirth": "1985-03-10"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0023"}
+                      ]
+                    }
+                    """)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(1)));
+
+            performValidate("""
+                    {
+                      "hearingId": "h-g6b",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "CCIIB", "label": "CCIIB",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PRBCS1", "label": "PRBCS1",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "Sam", "lastName": "Patel", "dateOfBirth": "1985-03-10"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0023"}
+                      ]
+                    }
+                    """)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", empty()));
+        }
+
+        @Test
+        void ccscCorrectedToCcsib_shouldClearError() throws Exception {
+            performValidate("""
+                    {
+                      "hearingId": "h-g6c",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "CCSC", "label": "CCSC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PRBCT", "label": "PRBCT",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "Chris", "lastName": "Brown", "dateOfBirth": "1995-07-22"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0024"}
+                      ]
+                    }
+                    """)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(1)));
+
+            performValidate("""
+                    {
+                      "hearingId": "h-g6c",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "CCSIB", "label": "CCSIB",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PRBCT", "label": "PRBCT",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "Chris", "lastName": "Brown", "dateOfBirth": "1995-07-22"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0024"}
+                      ]
+                    }
+                    """)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", empty()));
+        }
+
+        @Test
+        void preReleaseChildRemoved_shouldClearError() throws Exception {
+            // First confirm RC+PREBC fires
+            performValidate("""
+                    {
+                      "hearingId": "h-ac7-removechild",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "RC",   "label": "RC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC","label": "PREBC",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "John", "lastName": "Smith", "dateOfBirth": "1990-01-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0036"}
+                      ]
+                    }
+                    """)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(1)));
+
+            // Then confirm the pre-release child removed (RC kept) clears the error
+            performValidate("""
+                    {
+                      "hearingId": "h-ac7-removechild",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "John", "lastName": "Smith", "dateOfBirth": "1990-01-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0036"}
+                      ]
+                    }
+                    """)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", empty()));
+        }
+    }
+
+    // ------------------------------------------------------------------ AC8
+    @Nested
+    @DisplayName("AC8 — Error not shown when condition is not met")
+    class Ac8NotTriggered {
+
+        @Test
+        void nonConditionalBailParent_shouldNotTrigger() throws Exception {
+            final String request = """
+                    {
+                      "hearingId": "h1",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "IMP", "label": "Imprisonment",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC", "label": "PREBC",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "John", "lastName": "Smith", "dateOfBirth": "1990-01-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0012"}
+                      ]
+                    }
+                    """;
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", empty()));
+        }
+
+        @Test
+        void preReleaseOnDifferentOffence_shouldNotTrigger() throws Exception {
+            final String request = """
+                    {
+                      "hearingId": "h1",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC", "label": "PREBC",
+                         "defendantId": "d1", "offenceId": "off2"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "John", "lastName": "Smith", "dateOfBirth": "1990-01-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0013"},
+                        {"offenceId": "off2", "defendantId": "d1", "offenceCode": "AS001",
+                         "offenceTitle": "Assault", "orderIndex": 2, "caseUrn": "32AH0013"}
+                      ]
+                    }
+                    """;
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", empty()));
+        }
+
+        @Test
+        void conditionalBailParentWithNoPrereleaseChild_shouldNotTrigger() throws Exception {
+            final String request = """
+                    {
+                      "hearingId": "h1",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "John", "lastName": "Smith", "dateOfBirth": "1990-01-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0014"}
+                      ]
+                    }
+                    """;
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", empty()));
+        }
+
+        @ParameterizedTest(name = "{0} parent with PREBC child does not trigger")
+        @ValueSource(strings = {
+            "RIB", "RILAB", "CCIIB", "CCSIB", "UB", "RICD", "E1CB", "E1CONCB", "E2CB"})
+        void nonConditionalBailParentCodes_withPreReleaseChild_shouldNotTrigger(
+                final String parentCode) throws Exception {
+            final String request = """
+                    {
+                      "hearingId": "h-ac8-%s",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "%s", "label": "%s",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC", "label": "PREBC",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "John", "lastName": "Smith", "dateOfBirth": "1990-01-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0025"}
+                      ]
+                    }
+                    """.formatted(parentCode, parentCode, parentCode);
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", empty()));
+        }
+    }
+
+    // ------------------------------------------------------------------ AC9
+    @Nested
+    @DisplayName("AC9 — Defendant with no date of birth raises Error C")
+    class Ac9NoDob {
+
+        @Test
+        void noDob_remandBailWithPreRelease_shouldRaiseErrorC() throws Exception {
+            final String request = """
+                    {
+                      "hearingId": "h1",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "BAILREVC", "label": "Bail reviewed",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PRBCSE1", "label": "Pre-release: Security - lodge",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "Unknown", "lastName": "Person"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0015"}
+                      ]
+                    }
+                    """;
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(1)))
+                    .andExpect(jsonPath("$.errors.validationIssues[0].affectedOffences[0].message", is(ERROR_C)))
+                    .andExpect(jsonPath("$.errors.errorMessages", containsInAnyOrder(ERROR_C)));
+        }
+
+        @Test
+        void adultAndNoDobDefendants_bothTriggered_separateErrorVariants() throws Exception {
+            // d1 adult → Error A; d2 no DOB → Error C. No-DOB does not flip to AC4 (mixed) path.
+            final String request = """
+                    {
+                      "hearingId": "h-ac9-multi",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "RC",   "label": "RC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC","label": "PREBC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl3", "shortCode": "RC",   "label": "RC",
+                         "defendantId": "d2", "offenceId": "off2"},
+                        {"resultLineId": "rl4", "shortCode": "PREBC","label": "PREBC",
+                         "defendantId": "d2", "offenceId": "off2"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "John",    "lastName": "Smith", "dateOfBirth": "1990-01-01"},
+                        {"defendantId": "d2", "masterDefendantId": "d2",
+                         "firstName": "Unknown", "lastName": "Person"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft 1", "orderIndex": 1, "caseUrn": "32AH0037"},
+                        {"offenceId": "off2", "defendantId": "d2", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft 2", "orderIndex": 2, "caseUrn": "32AH0037"}
+                      ]
+                    }
+                    """;
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(2)))
+                    .andExpect(jsonPath("$.errors.errorMessages", hasSize(2)))
+                    .andExpect(jsonPath("$.errors.errorMessages",
+                            containsInAnyOrder(
+                                    ERROR_A + " This affects: John Smith.",
+                                    ERROR_C + " This affects: Unknown Person.")));
+        }
+    }
+
+    // ------------------------------------------------------------------ All pre-release codes
+    @Nested
+    @DisplayName("All pre-release codes — each triggers Error A when paired with RC parent (adult)")
+    class AllPreReleaseCodes {
+
+        @ParameterizedTest
+        @ValueSource(strings = {
+            "PREBC", "PRBCO", "PRBCP1", "PRBCP2", "PRBCP3", "PRBCP4", "PRBCP5", "PRBCP6",
+            "PRBCP7", "PRBCP8", "PRBCS1", "PRBCS2", "PRBCS3", "PRBCSE1", "PRBCSE2", "PRBCT"})
+        void allPreReleaseCodes_withRcParentAndAdult_shouldRaiseErrorA(final String preReleaseCode)
+                throws Exception {
+            final String request = """
+                    {
+                      "hearingId": "h-g8-%s",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "RC", "label": "RC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "%s", "label": "%s",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "John", "lastName": "Smith", "dateOfBirth": "1998-01-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0026"}
+                      ]
+                    }
+                    """.formatted(preReleaseCode, preReleaseCode, preReleaseCode);
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(1)))
+                    .andExpect(jsonPath("$.errors.validationIssues[0].affectedOffences[0].message", is(ERROR_A)));
+        }
+    }
+
+    // ------------------------------------------------------------------ Multiple pre-release children
+    @Nested
+    @DisplayName("Multiple pre-release children — exactly one issue per offence")
+    class MultiplePreReleaseChildren {
+
+        @Test
+        void multiplePreReleaseCodesOnSameOffence_shouldProduceOneIssue() throws Exception {
+            final String request = """
+                    {
+                      "hearingId": "h-g11",
+                      "hearingDay": "2026-06-15",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "RC",    "label": "RC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC", "label": "PREBC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl3", "shortCode": "PRBCS1","label": "PRBCS1",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl4", "shortCode": "PRBCP1","label": "PRBCP1",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "John", "lastName": "Smith", "dateOfBirth": "1990-01-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0029"}
+                      ]
+                    }
+                    """;
+
+            performValidate(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(false)))
+                    .andExpect(jsonPath("$.errors.validationIssues[?(@.ruleId=='" + RULE_ID + "')]", hasSize(1)))
+                    .andExpect(jsonPath("$.errors.validationIssues[0].affectedOffences[0].message", is(ERROR_A)));
+        }
+    }
+
+    // ------------------------------------------------------------------ Missing hearingDay
+    @Nested
+    @DisplayName("Missing hearingDay — API boundary: 400 before preprocessor is reached")
+    class MissingHearingDay {
+
+        /**
+         * hearingDay is a required field. When it is absent the API returns HTTP 400 before
+         * the preprocessor runs. This test documents the boundary that makes the null-hearingDay
+         * guard in PreReleaseBailConditionPreprocessor a defensive layer, with the actual
+         * null-path logic covered by PreReleaseBailConditionPreprocessorTest.
+         */
+        @Test
+        void validate_should_return_400_when_hearing_day_is_absent() throws Exception {
+            final String request = """
+                    {
+                      "hearingId": "bail-null-day",
+                      "courtType": "MAGISTRATES",
+                      "resultLines": [
+                        {"resultLineId": "rl1", "shortCode": "RC",    "label": "RC",
+                         "defendantId": "d1", "offenceId": "off1"},
+                        {"resultLineId": "rl2", "shortCode": "PREBC", "label": "PREBC",
+                         "defendantId": "d1", "offenceId": "off1"}
+                      ],
+                      "defendants": [
+                        {"defendantId": "d1", "masterDefendantId": "d1",
+                         "firstName": "John", "lastName": "Smith", "dateOfBirth": "1990-01-01"}
+                      ],
+                      "offences": [
+                        {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                         "offenceTitle": "Theft", "orderIndex": 1, "caseUrn": "32AH0030"}
+                      ]
+                    }
+                    """;
+
+            performValidate(request)
+                    .andExpect(status().isBadRequest());
         }
     }
 }

@@ -29,14 +29,14 @@
 
 ## Phase 2: Foundational (Context Record)
 
-**Purpose**: The `PreReleaseBailContext` record is a prerequisite for the preprocessor and all tests. Must exist before any other Java work.
+**Purpose**: The `PreReleaseBailCustodyContext` record is a prerequisite for the preprocessor and all tests. Must exist before any other Java work.
 
 ⚠️ **TDD**: Write the failing test first (T004), confirm it fails at assertion level, then implement (T005).
 
-- [x] T004 Write failing `src/test/java/uk/gov/hmcts/cp/services/rules/cel/PreReleaseBailContextTest.java` — unit tests for `toCelContext()` (all 6 vars), `getOffenceIdSet("offenceId")`, `getOffenceIdSet("unknown")` throws, `allOffenceIds()`, `defendantName()` returns null; run `gradle test --tests "*PreReleaseBailContextTest"` → confirm FAIL
-- [x] T005 Implement `src/main/java/uk/gov/hmcts/cp/services/rules/cel/PreReleaseBailContext.java` — Java record implementing `RuleEvaluationContext`, 6 `long` fields, `toCelContext()` returns 6-entry map, `getOffenceIdSet("offenceId")` returns `List.of(offenceId)`, `defendantName()` null, `allOffenceIds()` singleton; run `gradle test --tests "*PreReleaseBailContextTest"` → GREEN
+- [x] T004 Write failing `src/test/java/uk/gov/hmcts/cp/services/rules/cel/PreReleaseBailCustodyContextTest.java` — unit tests for `toCelContext()` (all 6 vars), `getOffenceIdSet("offenceId")`, `getOffenceIdSet("unknown")` throws, `allOffenceIds()`, `defendantName()` returns null; run `gradle test --tests "*PreReleaseBailCustodyContextTest"` → confirm FAIL
+- [x] T005 Implement `src/main/java/uk/gov/hmcts/cp/services/rules/cel/PreReleaseBailCustodyContext.java` — Java record implementing `RuleEvaluationContext`, 6 `long` fields, `toCelContext()` returns 6-entry map, `getOffenceIdSet("offenceId")` returns `List.of(offenceId)`, `defendantName()` null, `allOffenceIds()` singleton; run `gradle test --tests "*PreReleaseBailCustodyContextTest"` → GREEN
 
-**Checkpoint**: `PreReleaseBailContext` unit tests green.
+**Checkpoint**: `PreReleaseBailCustodyContext` unit tests green.
 
 ---
 
@@ -46,11 +46,11 @@
 
 **Maps to**: US1 (adult warning), US2 (youth warning), US6 (non-blocking), US7 (no false positives)
 
-**Independent Test**: `gradle test --tests "*PreReleaseBailPreprocessorTest"` green for adult/youth/no-trigger/coexistence scenarios; `gradle build` passes.
+**Independent Test**: `gradle test --tests "*PreReleaseBailCustodyPreprocessorTest"` green for adult/youth/no-trigger/coexistence scenarios; `gradle build` passes.
 
 ### Tests (write before implementation — TDD)
 
-- [x] T006 [US1] [US2] [US6] [US7] Write failing `src/test/java/uk/gov/hmcts/cp/services/rules/cel/PreReleaseBailPreprocessorTest.java` with `@Nested` groups and `@DisplayName`:
+- [x] T006 [US1] [US2] [US6] [US7] Write failing `src/test/java/uk/gov/hmcts/cp/services/rules/cel/PreReleaseBailCustodyPreprocessorTest.java` with `@Nested` groups and `@DisplayName`:
   - `[US1]` Adult (DOB=1990-01-01, hearingDay=2026-11-09), offence bailStatus=C, result=RC, PASS5 → `triggerCount=1, adultCount=1, youthCount=0, noDobCount=0, ccicCount=0, ccscCount=0`
   - `[US1]` Adult, result=RCBV, BAILREVC, REMCB, REMCBY, RCCCB — each variant produces adultCount=1
   - `[US1]` Adult, trigger conditions PASS1–PASS8, PORSC, PORS — each named code produces triggerCount=1
@@ -60,18 +60,18 @@
   - `[US7]` bailStatus=C + result=RIB (non-conditional) → no context entry
   - `[US7]` bailStatus=C + result=RC but no trigger bail condition → no context entry
   - `[US7]` Null/empty offences and result lines → empty map returned
-  - Run `gradle test --tests "*PreReleaseBailPreprocessorTest"` → confirm FAIL (class not found)
+  - Run `gradle test --tests "*PreReleaseBailCustodyPreprocessorTest"` → confirm FAIL (class not found)
 
 ### Implementation
 
-- [x] T007 Implement `src/main/java/uk/gov/hmcts/cp/services/rules/cel/PreReleaseBailPreprocessor.java`:
-  - `@Component`, `type()` returns `"pre-release-bail-condition"`, no injected dependencies
+- [x] T007 Implement `src/main/java/uk/gov/hmcts/cp/services/rules/cel/PreReleaseBailCustodyPreprocessor.java`:
+  - `@Component`, `type()` returns `"pre-release-bail-custody"`, no injected dependencies
   - `preprocess()` builds upper-cased code sets from config, indexes offences and defendants, calls `groupResultsByOffence`
   - Core filter: `offence.bailStatus ∉ CUSTODIAL_STATUSES` → skip; no conditional bail result code → skip; no trigger condition → skip
   - Age classification via `Period.between(dob, hearingDay).getYears()` (null-safe — no DOB → noDobCount=1)
   - `ccicCount`/`ccscCount` from which conditional bail code matched
-  - Emits one `PreReleaseBailContext` per qualifying offence
-  - Run `gradle test --tests "*PreReleaseBailPreprocessorTest"` → GREEN for US1/US2/US6/US7 scenarios
+  - Emits one `PreReleaseBailCustodyContext` per qualifying offence
+  - Run `gradle test --tests "*PreReleaseBailCustodyPreprocessorTest"` → GREEN for US1/US2/US6/US7 scenarios
 
 **Checkpoint**: `gradle test --tests "*PreReleaseBail*"` GREEN. Adult and youth warnings correctly identified; sharing not blocked; no false positives. Constitution Principle VIII satisfied for core scenarios.
 
@@ -83,11 +83,11 @@
 
 **Maps to**: US3 (no DOB), US4 (CCIC/CCSC), US5 (PORO1 keyword matching)
 
-**Independent Test**: `gradle test --tests "*PreReleaseBailPreprocessorTest"` green for all no-DOB, CCIC, CCSC, and PORO1 scenarios.
+**Independent Test**: `gradle test --tests "*PreReleaseBailCustodyPreprocessorTest"` green for all no-DOB, CCIC, CCSC, and PORO1 scenarios.
 
 ### Tests (extend the test class — TDD)
 
-- [x] T008 [US3] [US4] [US5] Extend `src/test/java/uk/gov/hmcts/cp/services/rules/cel/PreReleaseBailPreprocessorTest.java` with new `@Nested` groups:
+- [x] T008 [US3] [US4] [US5] Extend `src/test/java/uk/gov/hmcts/cp/services/rules/cel/PreReleaseBailCustodyPreprocessorTest.java` with new `@Nested` groups:
   - `[US3]` No DOB (`defendant.dateOfBirth = null`), result=RC, PASS5 → `noDobCount=1, adultCount=0, youthCount=0`
   - `[US3]` Null hearingDay, result=RC, PASS5 → `noDobCount=1` (treat as unknown age)
   - `[US4]` Adult, bailStatus=C, result=CCIC, PASS1 → `ccicCount=1, adultCount=1`
@@ -105,25 +105,25 @@
   - `[US5]` PORO1 prompt "report to probation officer" → `triggerCount=0` (no keyword)
   - `[US5]` PORO1 null prompt value → `triggerCount=0` (null-safe)
   - `[US5]` PORO1 prompt text "" (blank) → `triggerCount=0`
-  - Run `gradle test --tests "*PreReleaseBailPreprocessorTest"` → confirm extended tests FAIL
+  - Run `gradle test --tests "*PreReleaseBailCustodyPreprocessorTest"` → confirm extended tests FAIL
 
 ### Implementation
 
-- [x] T009 [P] Implement `containsTriggerKeyword(String text)` static utility in `PreReleaseBailPreprocessor`:
+- [x] T009 [P] Implement `containsTriggerKeyword(String text)` static utility in `PreReleaseBailCustodyPreprocessor`:
   - `Normalizer.normalize(text, Normalizer.Form.NFD)` → strip `\p{M}` via compiled `Pattern` → `toLowerCase(Locale.ROOT)`
   - Stem set: `Set.of("passport", "suret", "securit", "asbort", "echniw", "sicrwydd")`
   - `contains(stem)` for each; return true on first match
   - Null/blank guard: return false immediately
-- [x] T010 [P] Add `anyPoro1WithKeyword(List<ResultLineDto> lines)` to `PreReleaseBailPreprocessor`:
+- [x] T010 [P] Add `anyPoro1WithKeyword(List<ResultLineDto> lines)` to `PreReleaseBailCustodyPreprocessor`:
   - Filter lines where `shortCode.upper == "PORO1"`
   - For each matching line, test `containsTriggerKeyword(prompt.getPromptValue())` over `line.getPrompts()`
   - Return true on first match; return false if no PORO1 lines or no keyword found
-- [x] T011 Add no-DOB and Crown Court classification to `PreReleaseBailPreprocessor.preprocess()`:
+- [x] T011 Add no-DOB and Crown Court classification to `PreReleaseBailCustodyPreprocessor.preprocess()`:
   - Integrate `anyPoro1WithKeyword(lines)` into the existing trigger-condition check (OR with named codes)
   - Ensure `noDobCount=1` when `dob == null` or `hearingDay == null`
   - Ensure `ccicCount`/`ccscCount` correctly set from `crownCourtBailCodes` upper set
-  - Run `gradle test --tests "*PreReleaseBailPreprocessorTest"` → ALL tests GREEN
-- [x] T012 Run `gradle checkstyleMain pmdMain` and fix any findings in `PreReleaseBailPreprocessor.java` and `PreReleaseBailContext.java`
+  - Run `gradle test --tests "*PreReleaseBailCustodyPreprocessorTest"` → ALL tests GREEN
+- [x] T012 Run `gradle checkstyleMain pmdMain` and fix any findings in `PreReleaseBailCustodyPreprocessor.java` and `PreReleaseBailCustodyContext.java`
 
 **Checkpoint**: ALL preprocessor unit tests green (US1–US7 coverage). No Checkstyle/PMD violations.
 
@@ -135,11 +135,11 @@
 
 **Maps to**: US1–US7 (all acceptance criteria)
 
-**Independent Test**: `gradle test --tests "*PreReleaseBailConditionRuleIT"` green.
+**Independent Test**: `gradle test --tests "*PreReleaseBailCustodyRuleIT"` green.
 
 ### Tests (write before verifying green — TDD)
 
-- [x] T013 Write `src/test/java/uk/gov/hmcts/cp/integration/PreReleaseBailConditionRuleIT.java` extending `IntegrationTestBase`:
+- [x] T013 Write `src/test/java/uk/gov/hmcts/cp/integration/PreReleaseBailCustodyRuleIT.java` extending `IntegrationTestBase`:
   - `[US1]` Adult (DOB 18+), bailStatus=C, result=RC, PASS5 → 1 WARNING `DR-BAIL-016` condition AC1, Warning A message, `isValid=true`
   - `[US1]` Adult, result=RCBV — same Warning A
   - `[US2]` Youth (DOB <18), bailStatus=S, result=REMCB, PORS → Warning B, `isValid=true`
@@ -155,11 +155,11 @@
   - `[US7-condition]` bailStatus=C, result=RC, no trigger bail code → NO warning
   - `[US4A-coexist]` Two rules fire simultaneously → both appear, neither suppressed (`isValid=true`)
   - `[FR-010]` For any triggering scenario assert the response top-level `errors` and `warnings` lists do NOT contain a DR-BAIL-016 entry at hearing or defendant level — DR-BAIL-016 issues MUST appear only inside `affectedOffences` entries (offence-level only)
-  - Run `gradle test --tests "*PreReleaseBailConditionRuleIT"` → FAIL initially (rule not wired / no DB row)
+  - Run `gradle test --tests "*PreReleaseBailCustodyRuleIT"` → FAIL initially (rule not wired / no DB row)
 
 ### Verify integration
 
-- [x] T014 Run `gradle test --tests "*PreReleaseBailConditionRuleIT"` after all production code is in place → GREEN; if failing, diagnose and fix (check YAML preprocessor type, DB migration applied, context keys match YAML condition variables)
+- [x] T014 Run `gradle test --tests "*PreReleaseBailCustodyRuleIT"` after all production code is in place → GREEN; if failing, diagnose and fix (check YAML preprocessor type, DB migration applied, context keys match YAML condition variables)
 
 **Checkpoint**: IT green. Full AC coverage verified end-to-end.
 
@@ -173,7 +173,7 @@
 
 ### API Test (live HTTP)
 
-- [x] T015 Write `src/apiTest/java/uk/gov/hmcts/cp/http/PreReleaseBailConditionApiHttpLiveTest.java`:
+- [x] T015 Write `src/apiTest/java/uk/gov/hmcts/cp/http/PreReleaseBailCustodyApiHttpLiveTest.java`:
   - `[US1]` Adult, bailStatus=C, result=RC, PASS5 → Warning A
   - `[US2]` Youth, bailStatus=S, result=REMCB, PORS → Warning B
   - `[US3]` No DOB, result=RCBV, PORSC → Warning C
@@ -211,7 +211,7 @@
 
 - [x] T017 Update `README.md` — add `DR-BAIL-016` row to the validation rules table (rule ID, title, severity=WARNING, priority=17000, preprocessor=pre-release-bail-condition, description of trigger)
 - [x] T018 Run `gradle build` — zero Checkstyle warnings, zero PMD violations, all tests pass
-- [x] T019 Spawn `code-reviewer` agent on all new/modified Java files (`PreReleaseBailContext.java`, `PreReleaseBailPreprocessor.java`, `PreprocessingDefinition.java`); apply any NEEDS CHANGES findings
+- [x] T019 Spawn `code-reviewer` agent on all new/modified Java files (`PreReleaseBailCustodyContext.java`, `PreReleaseBailCustodyPreprocessor.java`, `PreprocessingDefinition.java`); apply any NEEDS CHANGES findings
 - [x] T020 [P] Spawn `qa` agent to verify TDD discipline (failing test before production code) and 100% branch coverage across unit + IT; apply any FAIL findings
 - [x] T021 [P] Spawn `spec-validator` agent on `DR-BAIL-016.yaml` to confirm: schema compliance, `preprocessing.type` resolves to registered bean, all 5 CEL expressions compile, all placeholders in message templates resolve; apply any DRIFT DETECTED findings
 - [x] T022 Re-run `gradle build` after agent fixes → confirm GREEN
@@ -226,7 +226,7 @@
 
 - **Phase 1 (Setup)**: No dependencies — start immediately; T001, T002, T003 are all parallelisable
 - **Phase 2 (Foundational)**: Requires T003 (PreprocessingDefinition) — T004 (failing test) can start as soon as T003 compiles
-- **Phase 3 (US1/US2/US6/US7)**: Requires T005 (PreReleaseBailContext) before writing T006 (preprocessor tests)
+- **Phase 3 (US1/US2/US6/US7)**: Requires T005 (PreReleaseBailCustodyContext) before writing T006 (preprocessor tests)
 - **Phase 4 (US3/US4/US5)**: Requires T007 (core preprocessor) — T008 (extended tests) extend T006's class
 - **Phase 5 (IT)**: Requires T001 (YAML) + T002 (migration) + T011 (full preprocessor) + T005 (context)
 - **Phase 6 (API + HTTP)**: Requires Phase 5 to be complete
@@ -260,8 +260,8 @@
 
 ```bash
 # T009 and T010 can be implemented concurrently:
-Task: "containsTriggerKeyword() static method in PreReleaseBailPreprocessor"
-Task: "anyPoro1WithKeyword() method in PreReleaseBailPreprocessor"
+Task: "containsTriggerKeyword() static method in PreReleaseBailCustodyPreprocessor"
+Task: "anyPoro1WithKeyword() method in PreReleaseBailCustodyPreprocessor"
 # Then T011 integrates them into preprocess()
 ```
 
@@ -297,12 +297,12 @@ Task: "anyPoro1WithKeyword() method in PreReleaseBailPreprocessor"
 
 ### TDD step — write the new expected behaviour first
 
-- [x] T023 In `src/test/java/uk/gov/hmcts/cp/services/rules/cel/PreReleaseBailPreprocessorTest.java` add a new `@Nested @DisplayName("NullBailStatusEdgeCases")` class (separate from `Ac7RemandStatusFallback` — this class must NOT be removed by T026) containing one test: given `offence.bailStatus=null`, `defendant.remandStatus=C`, `result=RC`, `trigger=PASS5`, the preprocessor produces **no** context entry (fail-open, FR-011). Run `gradle test --tests "*PreReleaseBailPreprocessorTest*NullBailStatus*"` → test must **FAIL** with the current code (current fallback emits a warning for remandStatus=C, so the "no warning" assertion fails). After T025 reverts the fallback, re-run → must **PASS**.
+- [x] T023 In `src/test/java/uk/gov/hmcts/cp/services/rules/cel/PreReleaseBailCustodyPreprocessorTest.java` add a new `@Nested @DisplayName("NullBailStatusEdgeCases")` class (separate from `Ac7RemandStatusFallback` — this class must NOT be removed by T026) containing one test: given `offence.bailStatus=null`, `defendant.remandStatus=C`, `result=RC`, `trigger=PASS5`, the preprocessor produces **no** context entry (fail-open, FR-011). Run `gradle test --tests "*PreReleaseBailCustodyPreprocessorTest*NullBailStatus*"` → test must **FAIL** with the current code (current fallback emits a warning for remandStatus=C, so the "no warning" assertion fails). After T025 reverts the fallback, re-run → must **PASS**.
 
 ### Revert production code
 
 - [x] T024 Revert `gradle/libs.versions.toml`: change `api-hearing-results-validator` back from `26.34` to `26.33`. Run `gradle compileJava` → must compile (api-cp-crime-hearing-results-validator:26.33 does NOT have `remandStatus` on `DefendantDto`).
-- [x] T025 Simplify `src/main/java/uk/gov/hmcts/cp/services/rules/cel/PreReleaseBailPreprocessor.java`:
+- [x] T025 Simplify `src/main/java/uk/gov/hmcts/cp/services/rules/cel/PreReleaseBailCustodyPreprocessor.java`:
   - Replace `resolveEffectiveStatus(offence, defendant)` to return `offence.getBailStatus()` only — remove all defendant-fallback logic
   - Remove `java.util.Arrays` import (no longer used)
   - Remove `import uk.gov.hmcts.cp.openapi.model.DefendantDto.RemandStatusEnum` import
@@ -311,14 +311,14 @@ Task: "anyPoro1WithKeyword() method in PreReleaseBailPreprocessor"
 
 ### Remove AC7 tests
 
-- [x] T026 [P] Remove `Ac7RemandStatusFallback` nested class and all its test methods from `src/test/java/uk/gov/hmcts/cp/services/rules/cel/PreReleaseBailPreprocessorTest.java`
-- [x] T027 [P] In `src/test/java/uk/gov/hmcts/cp/integration/PreReleaseBailConditionRuleIT.java`: (a) Remove `Ac7RemandStatusFallback` nested class and all its test methods; (b) Add a new `@Nested @DisplayName("NullBailStatusFailOpen")` class containing one IT scenario: POST a request with `offence.bailStatus` field absent from JSON (not present in the offence object), `result=RC`, `trigger=PASS5`, defendant with `dateOfBirth` set → assert no DR-BAIL-016 warning is present in the response (FR-011 coverage at IT layer)
-- [x] T028 [P] Remove `remandStatusFallback_custodialC_shouldEmitWarningA` test method from `src/apiTest/java/uk/gov/hmcts/cp/http/PreReleaseBailConditionApiHttpLiveTest.java`
+- [x] T026 [P] Remove `Ac7RemandStatusFallback` nested class and all its test methods from `src/test/java/uk/gov/hmcts/cp/services/rules/cel/PreReleaseBailCustodyPreprocessorTest.java`
+- [x] T027 [P] In `src/test/java/uk/gov/hmcts/cp/integration/PreReleaseBailCustodyRuleIT.java`: (a) Remove `Ac7RemandStatusFallback` nested class and all its test methods; (b) Add a new `@Nested @DisplayName("NullBailStatusFailOpen")` class containing one IT scenario: POST a request with `offence.bailStatus` field absent from JSON (not present in the offence object), `result=RC`, `trigger=PASS5`, defendant with `dateOfBirth` set → assert no DR-BAIL-016 warning is present in the response (FR-011 coverage at IT layer)
+- [x] T028 [P] Remove `remandStatusFallback_custodialC_shouldEmitWarningA` test method from `src/apiTest/java/uk/gov/hmcts/cp/http/PreReleaseBailCustodyApiHttpLiveTest.java`
 
 ### Verify
 
 - [x] T029 Run `gradle clean build` → must be GREEN (all tests pass, Checkstyle/PMD clean)
-- [x] T030 Spawn `code-reviewer` agent on `PreReleaseBailPreprocessor.java` to confirm no AC7 remnants and no new violations
+- [x] T030 Spawn `code-reviewer` agent on `PreReleaseBailCustodyPreprocessor.java` to confirm no AC7 remnants and no new violations
 - [x] T031 Spawn `spec-validator` agent on `DR-BAIL-016.yaml` to confirm rule still compliant post-revert
 
 **Checkpoint**: `gradle clean build` ✅ · No `remandStatus` or `RemandStatusEnum` references remain in validator source · API lib pinned at 26.33

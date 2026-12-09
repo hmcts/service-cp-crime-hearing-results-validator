@@ -9,9 +9,9 @@
 | Rule ID | `DR-BAIL-016` |
 | Rule category short code | `BAIL` (4 chars, under 5) |
 | YAML priority | `17000` (suffix × 1000 convention) |
-| Preprocessor type qualifier | `"pre-release-bail-condition"` |
-| Preprocessor class | `PreReleaseBailPreprocessor` |
-| Context record | `PreReleaseBailContext` (per offence) |
+| Preprocessor type qualifier | `"pre-release-bail-custody"` |
+| Preprocessor class | `PreReleaseBailCustodyPreprocessor` |
+| Context record | `PreReleaseBailCustodyContext` (per offence) |
 | CEL variables | `triggerCount`, `adultCount`, `youthCount`, `noDobCount`, `ccicCount`, `ccscCount` |
 | Number of YAML conditions | 5 (AC1=Warning A, AC2=Warning B, AC6=Warning C, AC2A=Warning D, AC2B=Warning E) |
 | DB migration | `V1.018__insert_dr_bail_016.sql` |
@@ -76,7 +76,7 @@ on the PORO1 line.
 Three new list fields added to the existing `PreprocessingDefinition` record (Lombok `@Builder`):
 
 ```java
-// PreReleaseBailPreprocessor: remand bail change detection
+// PreReleaseBailCustodyPreprocessor: remand bail change detection
 List<String> conditionalBailResultCodes,  // RC, RCBV, BAILREVC, REMCB, REMCBY, RCCCB
 List<String> crownCourtBailCodes,         // CCIC, CCSC
 List<String> triggerBailConditionCodes    // PASS1–PASS8, PORSC, PORS

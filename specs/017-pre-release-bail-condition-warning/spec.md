@@ -211,5 +211,5 @@ No warning is shown when any of the trigger conditions is absent: offence remand
 - Warning severity is WARNING in the YAML; the DB migration inserts the row with `severity = 'WARNING'`.
 - Rule ID: **DR-BAIL-016**, priority: **17000**, migration: **V1.018__insert_dr_bail_016.sql**.
 - Spec folder: **017-pre-release-bail-condition-warning**, spec number: **017**.
-- New preprocessor: **PreReleaseBailPreprocessor** with qualifier `"pre-release-bail-condition"`, producing **PreReleaseBailContext** per offence.
-- PreprocessingDefinition fields added: `conditionalBailResultCodes`, `crownCourtBailCodes`, `triggerBailConditionCodes`. PORO1 detection is handled by hardcoded short-code logic inside `PreReleaseBailPreprocessor`, not via a configured field.
+- New preprocessor: **PreReleaseBailCustodyPreprocessor** with qualifier `"pre-release-bail-custody"`, producing **PreReleaseBailCustodyContext** per offence.
+- PreprocessingDefinition fields added: `conditionalBailResultCodes`, `crownCourtBailCodes`, `triggerBailConditionCodes`. PORO1 detection is handled by hardcoded short-code logic inside `PreReleaseBailCustodyPreprocessor`, not via a configured field.

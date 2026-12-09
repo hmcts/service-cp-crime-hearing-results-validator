@@ -32,4 +32,4 @@
 ## Notes
 
 - v2 update (2026-11-17): AC7 (remandStatus fallback from defendant) removed by product. Spec was already correct on this point in FR-011/edge-cases; SC-008 updated from AC1-AC7 to AC1-AC6.
-- Implementation must revert: api lib bump (26.34->26.33), PreReleaseBailPreprocessor AC7 fallback code, and all AC7 tests.
+- Implementation must revert: api lib bump (26.34->26.33), PreReleaseBailCustodyPreprocessor AC7 fallback code, and all AC7 tests.

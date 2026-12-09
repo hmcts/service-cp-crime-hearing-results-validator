@@ -4,13 +4,13 @@
 
 ## New Java Components
 
-### 1. `PreReleaseBailContext` (new record — per offence)
+### 1. `PreReleaseBailCustodyContext` (new record — per offence)
 
 ```java
 package uk.gov.hmcts.cp.services.rules.cel;
 
 /**
- * Per-offence context produced by {@link PreReleaseBailPreprocessor} for rule DR-BAIL-016.
+ * Per-offence context produced by {@link PreReleaseBailCustodyPreprocessor} for rule DR-BAIL-016.
  * One instance per offence that qualifies (current remand status C/L/S + conditional bail
  * result + trigger bail condition present). Carries counts for CEL evaluation:
  *   triggerCount  — 1 if all trigger conditions met, 0 otherwise
@@ -20,7 +20,7 @@ package uk.gov.hmcts.cp.services.rules.cel;
  *   ccicCount     — 1 if the qualifying result is CCIC, 0 otherwise
  *   ccscCount     — 1 if the qualifying result is CCSC, 0 otherwise
  */
-public record PreReleaseBailContext(
+public record PreReleaseBailCustodyContext(
         String offenceId,
         long triggerCount,
         long adultCount,
@@ -59,12 +59,12 @@ public record PreReleaseBailContext(
 }
 ```
 
-### 2. `PreReleaseBailPreprocessor` (new @Component)
+### 2. `PreReleaseBailCustodyPreprocessor` (new @Component)
 
 ```
 package uk.gov.hmcts.cp.services.rules.cel
 @Component
-QUALIFIER = "pre-release-bail-condition"
+QUALIFIER = "pre-release-bail-custody"
 
 CUSTODIAL_STATUSES = Set.of(BailStatusEnum.C, BailStatusEnum.L, BailStatusEnum.S)
 PORO1_CODE = "PORO1"
@@ -81,7 +81,7 @@ preprocess(request, config):
   defendantById = index(request.getDefendants(), DefendantDto::getDefendantId)
   resultsByOffence = groupResultsByOffence(request)
 
-  result = LinkedHashMap<String, PreReleaseBailContext>
+  result = LinkedHashMap<String, PreReleaseBailCustodyContext>
 
   for offenceId, lines in resultsByOffence:
     offence = offenceById.get(offenceId)
@@ -109,7 +109,7 @@ preprocess(request, config):
     ccicCount   = "CCIC".equals(conditionalBailCode.toUpperCase()) ? 1L : 0L
     ccscCount   = "CCSC".equals(conditionalBailCode.toUpperCase()) ? 1L : 0L
 
-    result.put(offenceId, new PreReleaseBailContext(
+    result.put(offenceId, new PreReleaseBailCustodyContext(
         offenceId, 1L, adultCount, youthCount, noDobCount, ccicCount, ccscCount))
 
   return result
@@ -157,7 +157,7 @@ rule:
   enabled: true
 
   preprocessing:
-    type: "pre-release-bail-condition"
+    type: "pre-release-bail-custody"
     conditionalBailResultCodes:
       - RC
       - RCBV
@@ -252,7 +252,7 @@ VALUES ('DR-BAIL-016', true, 'WARNING', now(), 'system');
 
 ## CEL Condition Mutual Exclusion Analysis
 
-For any single `PreReleaseBailContext` (one offence), exactly one of the five conditions fires:
+For any single `PreReleaseBailCustodyContext` (one offence), exactly one of the five conditions fires:
 
 | adultCount | youthCount | noDobCount | ccicCount | ccscCount | Fires  |
 |-----------|-----------|-----------|----------|----------|--------|

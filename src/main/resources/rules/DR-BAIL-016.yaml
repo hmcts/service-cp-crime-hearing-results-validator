@@ -10,7 +10,7 @@ rule:
   enabled: true
 
   preprocessing:
-    type: "pre-release-bail-condition"
+    type: "pre-release-bail-custody"
     conditionalBailResultCodes:
       - RC
       - RCBV

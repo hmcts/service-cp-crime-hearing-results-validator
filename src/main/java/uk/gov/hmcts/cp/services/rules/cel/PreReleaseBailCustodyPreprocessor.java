@@ -23,7 +23,7 @@ import uk.gov.hmcts.cp.openapi.model.Prompt;
 import uk.gov.hmcts.cp.openapi.model.ResultLineDto;
 
 /**
- * Per-offence preprocessor for DR-BAIL-016. Emits one {@link PreReleaseBailContext} for each
+ * Per-offence preprocessor for DR-BAIL-016. Emits one {@link PreReleaseBailCustodyContext} for each
  * offence where:
  * <ul>
  *   <li>{@code offence.bailStatus} ∈ {C, L, S} (defendant currently in custody/care/detention);
@@ -35,9 +35,9 @@ import uk.gov.hmcts.cp.openapi.model.ResultLineDto;
  * No external API calls — purely in-memory evaluation over {@link DraftValidationRequest}.
  */
 @Component
-public class PreReleaseBailPreprocessor implements ValidationPreprocessor {
+public class PreReleaseBailCustodyPreprocessor implements ValidationPreprocessor {
 
-    public static final String QUALIFIER = "pre-release-bail-condition";
+    public static final String QUALIFIER = "pre-release-bail-custody";
 
     private static final String PORO1_UPPER = "PORO1";
 
@@ -60,9 +60,9 @@ public class PreReleaseBailPreprocessor implements ValidationPreprocessor {
     }
 
     @Override
-    // PreReleaseBailContext instances are per-offence and allocated inside the loop by design.
+    // PreReleaseBailCustodyContext instances are per-offence and allocated inside the loop by design.
     @SuppressWarnings("PMD.AvoidInstantiatingObjectsInLoops")
-    public Map<String, PreReleaseBailContext> preprocess(final DraftValidationRequest request,
+    public Map<String, PreReleaseBailCustodyContext> preprocess(final DraftValidationRequest request,
                                                           final PreprocessingDefinition config) {
         final Set<String> conditionalBailCodes = upperSet(config.conditionalBailResultCodes());
         final Set<String> crownCourtCodes = upperSet(config.crownCourtBailCodes());
@@ -74,7 +74,7 @@ public class PreReleaseBailPreprocessor implements ValidationPreprocessor {
         final Map<String, DefendantDto> defendantById = indexDefendants(request);
         final Map<String, List<ResultLineDto>> resultsByOffence = groupResultsByOffence(request);
 
-        final Map<String, PreReleaseBailContext> result = new LinkedHashMap<>();
+        final Map<String, PreReleaseBailCustodyContext> result = new LinkedHashMap<>();
 
         for (final Map.Entry<String, List<ResultLineDto>> entry : resultsByOffence.entrySet()) {
             final String offenceId = entry.getKey();
@@ -109,7 +109,7 @@ public class PreReleaseBailPreprocessor implements ValidationPreprocessor {
             final long ccicCount  = firstMatchingCode(lines, CCIC_CODE) != null ? 1L : 0L;
             final long ccscCount  = firstMatchingCode(lines, CCSC_CODE) != null ? 1L : 0L;
 
-            result.put(offenceId, new PreReleaseBailContext(
+            result.put(offenceId, new PreReleaseBailCustodyContext(
                     offenceId, 1L, adultCount, youthCount, noDobCount, ccicCount, ccscCount));
         }
 
