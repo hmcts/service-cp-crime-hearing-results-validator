@@ -186,6 +186,23 @@ class ConditionalBailPreprocessorTest {
                     .as("mixed-case code %s should still be recognised as bail-ending", mixedCase)
                     .isEqualTo(1L);
         }
+
+        // Shared PreprocessorHelper trims result-line short codes (CRA-383)
+        @ParameterizedTest
+        @ValueSource(strings = {" DS", "DS ", " ds "})
+        @DisplayName("padded bail-ending short codes match like the unpadded code")
+        void preprocess_paddedBailEndingCode_should_match_like_unpadded(final String padded) {
+            DraftValidationRequest request = buildRequest(
+                    List.of(resultLine("rl1", padded, "d1", "off-1")),
+                    List.of(cbOffence("off-1", 1, "Robbery")));
+
+            ConditionalBailContext ctx = preprocess(request).get("d1");
+
+            assertThat(ctx).isNotNull();
+            assertThat(ctx.bailEndedCount())
+                    .as("padded code '%s' should still be recognised as bail-ending", padded)
+                    .isEqualTo(1L);
+        }
     }
 
     @Nested

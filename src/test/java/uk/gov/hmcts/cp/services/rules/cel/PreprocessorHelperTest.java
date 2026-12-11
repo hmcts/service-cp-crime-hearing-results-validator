@@ -4,12 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import uk.gov.hmcts.cp.openapi.model.DefendantDto;
 import uk.gov.hmcts.cp.openapi.model.DraftValidationRequest;
 import uk.gov.hmcts.cp.openapi.model.Prompt;
@@ -51,6 +54,27 @@ class PreprocessorHelperTest {
         }
 
         @Test
+        void upperSet_padded_values_should_be_trimmed() {
+            Set<String> result = PreprocessorHelper.upperSet(List.of(" dv", "FODA ", " imp "));
+
+            assertThat(result).containsExactlyInAnyOrder("DV", "FODA", "IMP");
+        }
+
+        @Test
+        void upperSet_unicodeWhitespacePadded_should_be_stripped() {
+            Set<String> result = PreprocessorHelper.upperSet(List.of("\u2003dv\u2003", "\u2009FODA"));
+
+            assertThat(result).containsExactlyInAnyOrder("DV", "FODA");
+        }
+
+        @Test
+        void upperSet_nullAndBlankEntries_should_be_ignored() {
+            Set<String> result = PreprocessorHelper.upperSet(Arrays.asList("dv", null, "", "   ", "FODA"));
+
+            assertThat(result).containsExactlyInAnyOrder("DV", "FODA");
+        }
+
+        @Test
         void upperSet_result_is_unmodifiable() {
             Set<String> result = PreprocessorHelper.upperSet(List.of("YRC1"));
 
@@ -64,6 +88,12 @@ class PreprocessorHelperTest {
     @Nested
     @DisplayName("upperOrNull")
     class UpperOrNull {
+
+        /** isBlank() and strip() agree on Unicode whitespace (e.g. U+2003 em space), unlike trim(). */
+        @Test
+        void upperOrNull_unicodeWhitespacePadded_should_be_stripped() {
+            assertThat(PreprocessorHelper.upperOrNull("\u2003wdrn\u2003")).isEqualTo("WDRN");
+        }
 
         @Test
         void upperOrNull_null_input_returns_null() {
@@ -83,6 +113,18 @@ class PreprocessorHelperTest {
         @Test
         void upperOrNull_mixed_case_input_returns_upper() {
             assertThat(PreprocessorHelper.upperOrNull("yRc2")).isEqualTo("YRC2");
+        }
+
+        @ParameterizedTest(name = "{0} → FODA")
+        @ValueSource(strings = {" FODA", "FODA ", " foda ", "\tFoda\n"})
+        void upperOrNull_padded_input_is_trimmed(final String value) {
+            assertThat(PreprocessorHelper.upperOrNull(value)).isEqualTo("FODA");
+        }
+
+        @ParameterizedTest(name = "blank {0} → null")
+        @ValueSource(strings = {"", " ", "  \t "})
+        void upperOrNull_blank_input_returns_null(final String value) {
+            assertThat(PreprocessorHelper.upperOrNull(value)).isNull();
         }
     }
 
@@ -114,6 +156,17 @@ class PreprocessorHelperTest {
             Set<String> codes = Set.of("YROEW", "YRONI");
 
             assertThat(PreprocessorHelper.hasUpperCode(line, codes)).isFalse();
+        }
+
+        @ParameterizedTest(name = "line code {0} matches WDRN")
+        @ValueSource(strings = {" WDRN", "WDRN ", " wdrn "})
+        void hasUpperCode_padded_line_code_should_match(final String code) {
+            assertThat(PreprocessorHelper.hasUpperCode(resultLine(code), Set.of("WDRN"))).isTrue();
+        }
+
+        @Test
+        void hasUpperCode_blank_short_code_returns_false() {
+            assertThat(PreprocessorHelper.hasUpperCode(resultLine("  "), Set.of("WDRN"))).isFalse();
         }
 
         @Test

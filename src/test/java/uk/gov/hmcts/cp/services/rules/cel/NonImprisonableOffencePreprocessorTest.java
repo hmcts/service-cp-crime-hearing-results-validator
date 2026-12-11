@@ -158,6 +158,22 @@ class NonImprisonableOffencePreprocessorTest {
             assertThat(ctx.nonImprisonableCount()).isEqualTo(1L);
         }
 
+        // Shared PreprocessorHelper trims result-line short codes (CRA-383)
+        @ParameterizedTest(name = "padded code ''{0}'' + client returns N → nonImprisonableCount=1")
+        @ValueSource(strings = {" IMP", "IMP ", " imp ", "\tIMP"})
+        void preprocess_paddedCustodialCode_should_match_like_unpadded(String padded) {
+            when(referencedataOffenceClient.getCustodialIndicator("RT88026"))
+                    .thenReturn(Optional.of("N"));
+            DraftValidationRequest request = buildRequest(
+                    List.of(resultLine("rl1", padded, "d1", "off1")),
+                    List.of(offenceWithCode("off1", 1, "Speeding", "RT88026")));
+
+            NonImprisonableOffenceContext ctx = preprocess(request).get("off1");
+
+            assertThat(ctx).isNotNull();
+            assertThat(ctx.nonImprisonableCount()).isEqualTo(1L);
+        }
+
         @ParameterizedTest(name = "non-custodial code ''{0}'' should not call client")
         @ValueSource(strings = {"COEW", "YROEW", "FO", "DDOTE", "FINE", "wdrn", "ADA"})
         void nonCustodialShortCode_should_returnEmptyMap_and_notCallClient(String shortCode) {

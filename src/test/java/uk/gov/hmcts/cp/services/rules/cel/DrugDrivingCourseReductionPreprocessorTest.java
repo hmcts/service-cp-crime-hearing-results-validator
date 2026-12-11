@@ -13,6 +13,8 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import uk.gov.hmcts.cp.openapi.model.DraftValidationRequest;
 import uk.gov.hmcts.cp.openapi.model.OffenceDto;
 import uk.gov.hmcts.cp.openapi.model.ResultLineDto;
@@ -284,6 +286,20 @@ class DrugDrivingCourseReductionPreprocessorTest {
         void short_code_matching_is_case_insensitive() {
             DraftValidationRequest request = buildRequest(
                     List.of(resultLine("rl1", "ddrco", "d1", "off1")),
+                    List.of(offenceWithCode("off1", 1, "Drug driving s.5A", "RT88584")));
+
+            DrugDrivingContext ctx = preprocess(request).get("off1");
+
+            assertThat(ctx.qualifyingCount()).isEqualTo(1L);
+            assertThat(ctx.qualifyingOffenceIds()).containsExactly("off1");
+        }
+
+        // Shared PreprocessorHelper trims result-line short codes (CRA-383)
+        @ParameterizedTest
+        @ValueSource(strings = {" DDRCO", "DDRCO ", " ddrco "})
+        void preprocess_paddedCourseReductionCode_should_match_like_unpadded(final String padded) {
+            DraftValidationRequest request = buildRequest(
+                    List.of(resultLine("rl1", padded, "d1", "off1")),
                     List.of(offenceWithCode("off1", 1, "Drug driving s.5A", "RT88584")));
 
             DrugDrivingContext ctx = preprocess(request).get("off1");

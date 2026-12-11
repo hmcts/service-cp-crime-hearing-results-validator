@@ -13,6 +13,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import uk.gov.hmcts.cp.openapi.model.DefendantDto;
@@ -80,6 +82,22 @@ class SexualOffenceNotificationPreprocessorTest {
 
             Map<String, SexualOffenceNotificationContext> result = preprocessor.preprocess(request, config);
 
+            assertThat(result.get("off1").hasQualifyingNotification()).isTrue();
+        }
+
+        // Shared PreprocessorHelper trims result-line short codes (CRA-383)
+        @ParameterizedTest(name = "[{0}]")
+        @ValueSource(strings = {" NORRR", "NORRR ", " norrr ", "\tNORRR"})
+        void preprocess_paddedNotificationCode_should_match_like_unpadded(final String padded) {
+            when(referencedataOffenceClient.lookupMisCode("SX03007C")).thenReturn(Optional.of("SEX"));
+            DraftValidationRequest request = buildRequest(
+                    offence("off1", true),
+                    List.of(resultLine("rl1", padded, "d1", "off1")),
+                    List.of(defendant("d1", LocalDate.of(2000, 1, 1))));
+
+            Map<String, SexualOffenceNotificationContext> result = preprocessor.preprocess(request, config);
+
+            assertThat(result).containsOnlyKeys("off1");
             assertThat(result.get("off1").hasQualifyingNotification()).isTrue();
         }
 

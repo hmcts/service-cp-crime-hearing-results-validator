@@ -1,0 +1,68 @@
+rule:
+  id: "DR-DV-018"
+  title: "Domestic Violence case finally resulted without FODA"
+  description: >-
+    Warns, per defendant per case, when a case carries the Domestic Violence case marker,
+    every offence for the defendant on that case in the hearing has a final (category F) result, at least
+    one final result is substantive (not an excluded result), and FODA (Finding of Domestic
+    Abuse) has not been entered on any of those offences. Only offences that themselves
+    carry the DV marker are case offences; linked court application offences (sent without
+    case markers) are ignored (AC10). Advisory only; does not block sharing (CRA-383).
+  priority: 19000
+  enabled: true
+
+  preprocessing:
+    type: "dv-marker-foda-missing"
+    # Case marker type codes (referencedata.case-markers.v2 markerTypeCode), matched
+    # case-insensitively against OffenceDto.caseMarkers. Never matched on display label.
+    caseMarkerCodes:
+      - DV
+    # Presence on any DV-marked (case) offence for the defendant on the case suppresses the warning.
+    suppressingShortCodes:
+      - FODA
+    # Category F results that are not a substantive outcome.
+    excludedFinalShortCodes:
+      - WDRN
+      - WDRNOFF
+      - DISM
+      - DINE
+      - DINI
+      - DISCH
+      - DISC
+      - CTROF
+      - IREMFILE
+      - ERR
+      - ERRF
+      - DHD
+      - ONI
+      - DCS
+      - DCCFSA
+      - DCCFSTA
+      - CQUASH
+      - IQUASH
+      - RESTRAO
+      - STAYP
+      - RBBH
+      - SOCOR
+      - PDW
+      - RBBO
+      - DNULL
+
+  conditions:
+    - id: "AC1"
+      name: "Domestic Violence case finally resulted without FODA"
+      # The four Jira warning-condition clauses, in order. dvMarkerCount is always 1 for the groups the
+      # preprocessor builds (DV-marked offences only); clause 1 is stated here so the rule reads in full.
+      expression: >-
+        dvMarkerCount > 0
+        && finalOffenceCount == offenceCount
+        && substantiveFinalOffenceCount > 0
+        && fodaCount == 0
+      severity: WARNING
+      validationLevel: DEFENDANT
+      messageTemplate: >-
+        This case has a Domestic Violence case marker. Before sharing, check whether
+        'Finding of Domestic Abuse (FODA)' should be added to the results.
+      affectedDefendantSet: "defendantId"
+      # Mirrors DR-SENT-001's DEFENDANT-level condition; feeds message-template resolution only.
+      affectedOffenceSet: "allOffenceIds"

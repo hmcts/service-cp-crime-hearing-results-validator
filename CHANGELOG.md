@@ -8,6 +8,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
+- **DR-DV-018** — Domestic Violence case marker without FODA warning: raises a DEFENDANT-level
+  WARNING (priority 19000), per defendant per case, when the case carries the Domestic Violence
+  case marker (`OffenceDto.caseMarkers` code `DV`), every offence for the defendant on that case
+  has a final (category `F`) result, at least one of those results is not one of the 25 excluded
+  non-substantive results (`WDRN`, `DISM`, `ERR`, `STAYP`, `DNULL`, …), and `FODA` (Finding of
+  Domestic Abuse) has not been entered on any of those offences. Advisory only — does not block sharing.
+  FODA suppresses only for that defendant on that case (a co-defendant's FODA, or FODA on another
+  case, does not); a result line with no category is not final, and an offence with both interim and
+  final lines counts as finally resulted. The marker is matched on its code, never the display label.
+  Only offences that themselves carry the DV marker are evaluated, so offences of a linked court
+  application or court order (sent by callers with the case's URN and defendant id but no case
+  markers) are ignored: an adjourned application no longer holds back the warning, and an application
+  heard without its case never warns (Jira v4 AC10).
+  One person on two cases (separate per-case defendant ids) is evaluated per case; case URNs are
+  compared stripped and case-insensitively, and offences without a `caseUrn` / `defendantId` are
+  skipped. Result-line short codes are compared stripped (`" foda "` suppresses), and a final line
+  with a blank short code is never a substantive outcome. Marker codes, excluded results and the
+  suppressing FODA code are YAML-configurable. Requires `api-cp-crime-hearing-results-validator`
+  with the new optional `OffenceDto.caseMarkers` field; seeded by `V1.020__insert_dr_dv_018.sql`
+  (CRA-383).
+- **DR-BAIL-015** — Pre-release bail conditions on a conditional bail result: raises an ERROR when
+  a conditional bail parent result (`RC`, `RCBV`, `BAILREVC`, `REMCB`, `REMCBY`, `RCCCB`, `CCIC`,
+  `CCSC`) has one or more pre-release bail condition child results (`PREBC`, `PRBCO`, `PRBCP1`–`PRBCP8`,
+  `PRBCS1`–`PRBCS3`, `PRBCSE1`, `PRBCSE2`, `PRBCT`) on the same offence. Message steers the user to the
+  correct "with bail direction" result per adult / youth / unknown age and per `CCIC` / `CCSC`,
+  including mixed adult+youth hearings. Blocks sharing, priority 16000, new
+  `PreReleaseBailConditionPreprocessor` (qualifier `pre-release-bail-condition`), seeded enabled by
+  `V1.017__insert_dr_bail_015.sql` (CRA-363).
+- **DR-END-014** — Endorsement or disqualification on a non-endorsable offence: raises a WARNING
+  when an endorsement result (`LEP`, `LEN`, `LEA`) or an endorsable-offence disqualification result
+  (`DDO`/`DDD`/`DDP` families plus `DDRCOT`) is recorded against an offence whose reference data
+  `endorsableFlag` is `false` or absent. Uses the new `ReferencedataOffenceClient.lookupEndorsability`
+  (cache key prefix `end:`), which fails open — an unavailable lookup raises no warning and is not
+  cached. Advisory only, priority 15000, new `NonEndorsableOffencePreprocessor`, seeded enabled by
+  `V1.016__insert_dr_end_014.sql` (CRA-337).
 - **DR-DISQ-013** — Drug driving course-reduction disqualification block: raises an ERROR when a
   drug driving offence (CJS codes `RT88584`, `RT88586`, `RT88584B`, `RT88340`, `RA88045`) has a
   course-reduction disqualification result (`DDRCO` or `DDRCOT`) recorded against it. Each
@@ -34,6 +69,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- `README.md`: Current Rules now states the shipped rule / registered preprocessor count (17 / 17) and
+  the stale "Fourteen preprocessors" note is corrected; `CLAUDE.md` and `.claude/rules/design_rules.md`
+  list `DomesticViolenceFodaPreprocessor` (CRA-383).
+- `PreprocessorHelper.upperOrNull` (and so `hasUpperCode` / `anyShortCodeIn`) now strips result-line
+  short codes (Unicode-aware) and treats a blank code as absent, matching the stripping `upperSet`
+  applies to configured codes; every rule using these helpers now matches padded codes such as
+  `"WDRN "` (CRA-383).
 - Renumbered validation rule IDs into a single global sequence ordered by priority:
   `DR-SENT-002` → `DR-SENT-001` (1000), `DR-DISQ-001` → `DR-DISQ-002` (2000),
   `DR-CTL-001` → `DR-CTL-003` (3000), `DR-YRO-001` → `DR-YRO-004` (4000), and the new

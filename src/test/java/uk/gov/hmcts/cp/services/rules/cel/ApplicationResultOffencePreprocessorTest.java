@@ -9,6 +9,8 @@ import static uk.gov.hmcts.cp.services.rules.ValidationRuleTestHelper.resultLine
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import uk.gov.hmcts.cp.openapi.model.DraftValidationRequest;
 import uk.gov.hmcts.cp.openapi.model.ResultLineDto;
 
@@ -151,6 +153,23 @@ class ApplicationResultOffencePreprocessorTest {
                 preprocessor.preprocess(request, config());
 
         assertThat(contexts).hasSize(1);
+    }
+
+    /** (e2) Padded application-only short codes match like the unpadded code. */
+    // Shared PreprocessorHelper trims result-line short codes (CRA-383)
+    @ParameterizedTest
+    @ValueSource(strings = {" LAWD", "LAWD ", " lawd "})
+    void preprocess_paddedApplicationOnlyCode_should_match_like_unpadded(final String padded) {
+        DraftValidationRequest request = buildRequest(
+                List.of(resultLine("rl1", padded, "d1", "off1")),
+                List.of(offence("off1", 1, "Theft")));
+
+        Map<String, ? extends RuleEvaluationContext> contexts =
+                preprocessor.preprocess(request, config());
+
+        assertThat(contexts).hasSize(1).containsKey("off1");
+        ApplicationResultBreachContext context = (ApplicationResultBreachContext) contexts.get("off1");
+        assertThat(context.defendantId()).isEqualTo("d1");
     }
 
     /** (f) A blank/null label falls back to the short code itself, never null or empty. */

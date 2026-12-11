@@ -47,5 +47,27 @@ public record PreprocessingDefinition(
 
         // Application-result-offence-specific field (used by
         // ApplicationResultOffencePreprocessor)
-        List<String> applicationOnlyShortCodes) {
+        List<String> applicationOnlyShortCodes,
+
+        // Non-endorsable-offence-warning fields (used by NonEndorsableOffencePreprocessor)
+        List<String> endorsementShortCodes,
+        List<String> disqualificationTriggerShortCodes,
+
+        // PreReleaseBailConditionPreprocessor: remand-type conditional bail parent short codes
+        List<String> remandConditionalBailShortCodes,
+
+        // PreReleaseBailConditionPreprocessor: CCIC parent short code(s)
+        List<String> ccicShortCodes,
+
+        // PreReleaseBailConditionPreprocessor: CCSC parent short code(s)
+        List<String> ccscShortCodes,
+
+        // PreReleaseBailConditionPreprocessor: pre-release bail condition child short codes
+        List<String> preReleaseBailConditionShortCodes,
+
+        // Domestic-violence-FODA-specific fields (used by DomesticViolenceFodaPreprocessor):
+        // case marker type codes that make a case DV-marked, and result short codes (FODA)
+        // whose presence suppresses the warning
+        List<String> caseMarkerCodes,
+        List<String> suppressingShortCodes) {
 }
