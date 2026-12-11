@@ -10,13 +10,16 @@ import java.util.Map;
  * @param defendantId per-case defendant id ({@code OffenceDto.defendantId}) the context is anchored to
  * @param defendantName defendant display name
  * @param caseUrn case the defendant's offences belong to
- * @param dvMarkerCount 1 when the case carries a configured Domestic Violence marker code, else 0
- * @param offenceCount offences for the defendant on the case
+ * @param dvMarkerCount 1 — the group's offences carry the Domestic Violence marker; always 1 for the
+ *                      DV-marked groups the preprocessor builds, kept so the YAML condition states Jira
+ *                      clause 1 itself (FR-013, Constitution Principle I)
+ * @param offenceCount evaluated offences for the defendant on the case: those carrying the DV marker
+ *                     (case offences; unmarked application offences are ignored, AC10)
  * @param finalOffenceCount of those, offences with at least one category F result
  * @param substantiveFinalOffenceCount of those, offences with at least one category F result that is
  *                                     not an excluded (non-substantive) result
  * @param fodaCount of those, offences with a suppressing (FODA) result
- * @param allOffenceIds offence ids in display order
+ * @param allOffenceIds evaluated offence ids in display order
  */
 public record DomesticViolenceFodaContext(
         String defendantId,

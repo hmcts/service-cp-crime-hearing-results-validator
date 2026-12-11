@@ -545,4 +545,43 @@ class DomesticViolenceFodaRuleScenarioTest {
             });
         }
     }
+
+    @Nested
+    @DisplayName("AC10 – linked application offences are ignored")
+    class Ac10ApplicationOffences {
+
+        /** Callers send application offences with the case's URN and defendant id but no case markers. */
+        private static OffenceDto applicationOffence(final String offenceId) {
+            return offence(offenceId, DEF_1, CASE_1, 9, null);
+        }
+
+        @Test
+        void evaluate_sentencedDvCaseWithAdjournedApplication_should_return_one_warning() {
+            final DraftValidationRequest req = singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV), applicationOffence("app-1")),
+                    finalLine("off-1", "IMP"),
+                    line("app-1", DEF_1, "ADJ", ResultLineDto.CategoryEnum.I));
+
+            assertSingleDvWarning(issues(dvRule, req), DEF_1);
+        }
+
+        @Test
+        void evaluate_fodaOnlyOnApplicationOffence_should_still_return_warning() {
+            final DraftValidationRequest req = singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV), applicationOffence("app-1")),
+                    finalLine("off-1", "IMP"),
+                    line("app-1", DEF_1, "FODA", ResultLineDto.CategoryEnum.A));
+
+            assertSingleDvWarning(issues(dvRule, req), DEF_1);
+        }
+
+        @Test
+        void evaluate_applicationHeardOnItsOwn_should_return_no_issue() {
+            final DraftValidationRequest req = singleDefendant(
+                    List.of(applicationOffence("app-1")),
+                    finalLine("app-1", "IMP"));
+
+            assertThat(issues(dvRule, req)).isEmpty();
+        }
+    }
 }

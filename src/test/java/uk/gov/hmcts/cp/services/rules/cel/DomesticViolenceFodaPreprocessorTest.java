@@ -110,12 +110,12 @@ class DomesticViolenceFodaPreprocessorTest {
         return preprocessor.preprocess(request, CONFIG);
     }
 
-    private static void assertCounts(final DomesticViolenceFodaContext ctx, final long dvMarker,
-                                     final long offences, final long finals, final long substantive,
-                                     final long foda) {
+    /** Every built context is a DV-marked group, so {@code dvMarkerCount} is always 1 (FR-013). */
+    private static void assertCounts(final DomesticViolenceFodaContext ctx, final long offences,
+                                     final long finals, final long substantive, final long foda) {
         assertThat(List.of(ctx.dvMarkerCount(), ctx.offenceCount(), ctx.finalOffenceCount(),
                 ctx.substantiveFinalOffenceCount(), ctx.fodaCount()))
-                .containsExactly(dvMarker, offences, finals, substantive, foda);
+                .containsExactly(1L, offences, finals, substantive, foda);
     }
 
     private static String key(final String defendantId, final String caseUrn) {
@@ -141,7 +141,7 @@ class DomesticViolenceFodaPreprocessorTest {
 
             assertThat(result).containsOnlyKeys(key(DEF_1, CASE_1));
             final DomesticViolenceFodaContext ctx = result.get(key(DEF_1, CASE_1));
-            assertCounts(ctx, 1, 1, 1, 1, 0);
+            assertCounts(ctx, 1, 1, 1, 0);
             assertThat(ctx.defendantId()).isEqualTo(DEF_1);
             assertThat(ctx.defendantName()).isEqualTo("Alex Smith");
             assertThat(ctx.caseUrn()).isEqualTo(CASE_1);
@@ -155,7 +155,7 @@ class DomesticViolenceFodaPreprocessorTest {
                     line("off-1", DEF_1, "RI", ResultLineDto.CategoryEnum.I),
                     finalLine("off-1", "FO")));
 
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 1, 0);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 0);
         }
 
         @Test
@@ -193,7 +193,7 @@ class DomesticViolenceFodaPreprocessorTest {
                     finalLine("off-1", "WDRN"),
                     finalLine("off-2", "FO")));
 
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 2, 2, 1, 0);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 2, 2, 1, 0);
         }
 
         @Test
@@ -203,7 +203,7 @@ class DomesticViolenceFodaPreprocessorTest {
                     finalLine("off-1", "DISM"),
                     finalLine("off-1", "FO")));
 
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 1, 0);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 0);
         }
     }
 
@@ -221,7 +221,7 @@ class DomesticViolenceFodaPreprocessorTest {
                     finalLine("off-1", "FO"),
                     line("off-2", DEF_1, "RI", ResultLineDto.CategoryEnum.I)));
 
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 2, 1, 1, 0);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 2, 1, 1, 0);
         }
 
         @Test
@@ -231,7 +231,7 @@ class DomesticViolenceFodaPreprocessorTest {
                             offence("off-2", DEF_1, CASE_1, 2, DV)),
                     finalLine("off-1", "FO")));
 
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 2, 1, 1, 0);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 2, 1, 1, 0);
         }
 
         @Test
@@ -240,7 +240,7 @@ class DomesticViolenceFodaPreprocessorTest {
                     List.of(offence("off-1", DEF_1, CASE_1, 1, DV)),
                     line("off-1", DEF_1, "COSTS", ResultLineDto.CategoryEnum.A)));
 
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 0, 0, 0);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 0, 0, 0);
         }
     }
 
@@ -256,7 +256,7 @@ class DomesticViolenceFodaPreprocessorTest {
                     finalLine("off-1", "WDRN"),
                     finalLine("off-2", "DISM")));
 
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 2, 2, 0, 0);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 2, 2, 0, 0);
         }
 
         /** The 25 excluded results listed in Jira CRA-383 v2, written literally (the test oracle). */
@@ -269,7 +269,7 @@ class DomesticViolenceFodaPreprocessorTest {
                     List.of(offence("off-1", DEF_1, CASE_1, 1, DV)),
                     finalLine("off-1", code)));
 
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 0, 0);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 0, 0);
         }
 
         @ParameterizedTest(name = "excluded lower-case {0}")
@@ -281,7 +281,7 @@ class DomesticViolenceFodaPreprocessorTest {
                     List.of(offence("off-1", DEF_1, CASE_1, 1, DV)),
                     finalLine("off-1", code)));
 
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 0, 0);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 0, 0);
         }
 
         @ParameterizedTest(name = "excluded {0} + substantive FO")
@@ -294,7 +294,7 @@ class DomesticViolenceFodaPreprocessorTest {
                     finalLine("off-1", code),
                     finalLine("off-2", "FO")));
 
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 2, 2, 1, 0);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 2, 2, 1, 0);
         }
 
         @Test
@@ -303,7 +303,7 @@ class DomesticViolenceFodaPreprocessorTest {
                     List.of(offence("off-1", DEF_1, CASE_1, 1, DV)),
                     line("off-1", DEF_1, "FO", ResultLineDto.CategoryEnum.I)));
 
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 0, 0, 0);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 0, 0, 0);
         }
     }
 
@@ -318,7 +318,7 @@ class DomesticViolenceFodaPreprocessorTest {
                     finalLine("off-1", "FO"),
                     line("off-1", DEF_1, "FODA", ResultLineDto.CategoryEnum.A)));
 
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 1, 1);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 1);
         }
 
         @Test
@@ -330,7 +330,7 @@ class DomesticViolenceFodaPreprocessorTest {
                     finalLine("off-2", "FO"),
                     line("off-2", DEF_1, "FODA", ResultLineDto.CategoryEnum.A)));
 
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 2, 2, 2, 1);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 2, 2, 2, 1);
         }
 
         @Test
@@ -351,7 +351,7 @@ class DomesticViolenceFodaPreprocessorTest {
                     finalLine("off-1", "FO"),
                     line("off-1", DEF_1, code, ResultLineDto.CategoryEnum.A)));
 
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 1, 1);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 1);
         }
 
         @ParameterizedTest(name = "FODA as category {0}")
@@ -388,8 +388,8 @@ class DomesticViolenceFodaPreprocessorTest {
                             line("off-2", "def-2", "FODA", ResultLineDto.CategoryEnum.A))));
 
             assertThat(result).containsOnlyKeys(key(DEF_1, CASE_1), key("def-2", CASE_1));
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 1, 0);
-            assertCounts(result.get(key("def-2", CASE_1)), 1, 1, 1, 1, 1);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 0);
+            assertCounts(result.get(key("def-2", CASE_1)), 1, 1, 1, 1);
         }
 
         /**
@@ -403,7 +403,7 @@ class DomesticViolenceFodaPreprocessorTest {
                     finalLine("off-1", "FO"),
                     line(null, DEF_1, "FODA", ResultLineDto.CategoryEnum.A)));
 
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 1, 0);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 0);
         }
     }
 
@@ -417,7 +417,7 @@ class DomesticViolenceFodaPreprocessorTest {
                     List.of(offence("off-1", DEF_1, CASE_1, 1, null)),
                     finalLine("off-1", "FO")));
 
-            assertCounts(result.get(key(DEF_1, CASE_1)), 0, 1, 1, 1, 0);
+            assertThat(result).isEmpty();
         }
 
         @Test
@@ -426,7 +426,7 @@ class DomesticViolenceFodaPreprocessorTest {
                     List.of(offence("off-1", DEF_1, CASE_1, 1, List.of("VW", "YC"))),
                     finalLine("off-1", "FO")));
 
-            assertThat(result.get(key(DEF_1, CASE_1)).dvMarkerCount()).isZero();
+            assertThat(result).isEmpty();
         }
 
         @Test
@@ -438,15 +438,17 @@ class DomesticViolenceFodaPreprocessorTest {
             assertThat(result.get(key(DEF_1, CASE_1)).dvMarkerCount()).isEqualTo(1L);
         }
 
+        /** AC10: markers are read per offence — an unmarked offence is not a DV case offence. */
         @Test
-        void preprocess_markerOnlyOnCoDefendantOffence_should_mark_whole_case() {
+        void preprocess_markerOnlyOnCoDefendantOffence_should_not_mark_unmarked_defendant() {
             final Map<String, DomesticViolenceFodaContext> result = run(request(
                     List.of(defendant(DEF_1, "Alex", "Smith", null), defendant("def-2", "Sam", "Jones", null)),
                     List.of(offence("off-1", DEF_1, CASE_1, 1, null),
                             offence("off-2", "def-2", CASE_1, 2, DV)),
                     List.of(finalLine("off-1", "FO"))));
 
-            assertThat(result.get(key(DEF_1, CASE_1)).dvMarkerCount()).isEqualTo(1L);
+            assertThat(result).containsOnlyKeys(key("def-2", CASE_1));
+            assertThat(result.get(key("def-2", CASE_1)).dvMarkerCount()).isEqualTo(1L);
         }
 
         @ParameterizedTest(name = "DV marker form \"{0}\"")
@@ -467,7 +469,7 @@ class DomesticViolenceFodaPreprocessorTest {
                     List.of(offence("off-1", DEF_1, CASE_1, 1, List.of(marker))),
                     finalLine("off-1", "FO")));
 
-            assertThat(result.get(key(DEF_1, CASE_1)).dvMarkerCount()).isZero();
+            assertThat(result).isEmpty();
         }
     }
 
@@ -493,9 +495,9 @@ class DomesticViolenceFodaPreprocessorTest {
 
             assertThat(result).containsOnlyKeys(
                     key("def-1a", CASE_1), key("def-1b", CASE_2), key("def-2", CASE_1));
-            assertCounts(result.get(key("def-1a", CASE_1)), 1, 1, 1, 1, 0);
-            assertCounts(result.get(key("def-1b", CASE_2)), 1, 1, 1, 1, 1);
-            assertCounts(result.get(key("def-2", CASE_1)), 1, 1, 0, 0, 0);
+            assertCounts(result.get(key("def-1a", CASE_1)), 1, 1, 1, 0);
+            assertCounts(result.get(key("def-1b", CASE_2)), 1, 1, 1, 1);
+            assertCounts(result.get(key("def-2", CASE_1)), 1, 0, 0, 0);
         }
 
         @Test
@@ -506,8 +508,8 @@ class DomesticViolenceFodaPreprocessorTest {
                     finalLine("off-1", "FO"),
                     finalLine("off-2", "FO")));
 
+            assertThat(result).containsOnlyKeys(key(DEF_1, CASE_1));
             assertThat(result.get(key(DEF_1, CASE_1)).dvMarkerCount()).isEqualTo(1L);
-            assertThat(result.get(key(DEF_1, "32DN3333333")).dvMarkerCount()).isZero();
         }
 
         /** Same per-case defendant id on two DV cases: FODA on one case must not leak into the other. */
@@ -521,8 +523,8 @@ class DomesticViolenceFodaPreprocessorTest {
                     line("off-2", DEF_1, "FODA", ResultLineDto.CategoryEnum.A)));
 
             assertThat(result).containsOnlyKeys(key(DEF_1, CASE_1), key(DEF_1, CASE_2));
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 1, 0);
-            assertCounts(result.get(key(DEF_1, CASE_2)), 1, 1, 1, 1, 1);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 0);
+            assertCounts(result.get(key(DEF_1, CASE_2)), 1, 1, 1, 1);
         }
 
         @Test
@@ -534,7 +536,97 @@ class DomesticViolenceFodaPreprocessorTest {
                     finalLine("off-1", "FO"), finalLine("off-2", "FO"), finalLine("off-3", "FO")));
 
             assertThat(result).hasSize(1);
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 3, 3, 3, 0);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 3, 3, 3, 0);
+        }
+    }
+
+    @Nested
+    @DisplayName("AC10 – linked court application offences are ignored")
+    class Ac10ApplicationOffences {
+
+        /** Callers send application offences with the case's URN and defendant id but no case markers. */
+        private static OffenceDto applicationOffence(final String offenceId) {
+            return offence(offenceId, DEF_1, CASE_1, 9, null);
+        }
+
+        @Test
+        void preprocess_adjournedApplicationWithSentencedDvCase_should_ignore_application_offence() {
+            final Map<String, DomesticViolenceFodaContext> result = run(singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV), applicationOffence("app-1")),
+                    finalLine("off-1", "FO"),
+                    line("app-1", DEF_1, "RI", ResultLineDto.CategoryEnum.I)));
+
+            assertThat(result).containsOnlyKeys(key(DEF_1, CASE_1));
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 0);
+            assertThat(result.get(key(DEF_1, CASE_1)).allOffenceIds()).containsExactly("off-1");
+        }
+
+        /** The hearing backend sends an empty list (the UI omits the field) for application offences. */
+        @Test
+        void preprocess_applicationOffenceWithEmptyMarkerList_should_be_ignored() {
+            final Map<String, DomesticViolenceFodaContext> result = run(singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV), offence("app-1", DEF_1, CASE_1, 9, List.of())),
+                    finalLine("off-1", "FO"),
+                    line("app-1", DEF_1, "RI", ResultLineDto.CategoryEnum.I)));
+
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 0);
+        }
+
+        @Test
+        void preprocess_unresultedApplicationWithSentencedDvCase_should_ignore_application_offence() {
+            final Map<String, DomesticViolenceFodaContext> result = run(singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV), applicationOffence("app-1")),
+                    finalLine("off-1", "IMP")));
+
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 0);
+        }
+
+        @Test
+        void preprocess_fodaOnApplicationOffence_should_not_count_foda() {
+            final Map<String, DomesticViolenceFodaContext> result = run(singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV), applicationOffence("app-1")),
+                    finalLine("off-1", "FO"),
+                    line("app-1", DEF_1, "FODA", ResultLineDto.CategoryEnum.A)));
+
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 0);
+        }
+
+        @Test
+        void preprocess_substantiveResultOnApplicationOffence_should_not_count_as_substantive() {
+            final Map<String, DomesticViolenceFodaContext> result = run(singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV), applicationOffence("app-1")),
+                    finalLine("off-1", "WDRN"),
+                    finalLine("app-1", "IMP")));
+
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 0, 0);
+        }
+
+        /** Filtering is per group: each defendant's own application offence is ignored independently. */
+        @Test
+        void preprocess_twoDefendantsEachWithApplication_should_ignore_each_application_offence() {
+            final Map<String, DomesticViolenceFodaContext> result = run(request(
+                    List.of(defendant(DEF_1, "Alex", "Smith", null), defendant("def-2", "Sam", "Jones", null)),
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV), offence("off-2", "def-2", CASE_1, 2, DV),
+                            offence("app-1", DEF_1, CASE_1, 3, List.of()), offence("app-2", "def-2", CASE_1, 4, null)),
+                    List.of(finalLine("off-1", "FO"),
+                            line("app-1", DEF_1, "RI", ResultLineDto.CategoryEnum.I),
+                            line("off-2", "def-2", "IMP", ResultLineDto.CategoryEnum.F),
+                            line("app-2", "def-2", "FODA", ResultLineDto.CategoryEnum.A))));
+
+            assertThat(result).containsOnlyKeys(key(DEF_1, CASE_1), key("def-2", CASE_1));
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 0);
+            assertCounts(result.get(key("def-2", CASE_1)), 1, 1, 1, 0);
+            assertThat(result.get(key(DEF_1, CASE_1)).allOffenceIds()).containsExactly("off-1");
+            assertThat(result.get(key("def-2", CASE_1)).allOffenceIds()).containsExactly("off-2");
+        }
+
+        @Test
+        void preprocess_applicationOffenceOnly_should_not_be_dv() {
+            final Map<String, DomesticViolenceFodaContext> result = run(singleDefendant(
+                    List.of(applicationOffence("app-1")),
+                    finalLine("app-1", "FO")));
+
+            assertThat(result).isEmpty();
         }
     }
 
@@ -542,17 +634,17 @@ class DomesticViolenceFodaPreprocessorTest {
     @DisplayName("Case URN normalisation – one case however the caller formats its URN")
     class CaseUrnNormalisation {
 
-        @ParameterizedTest(name = "defendant offence URN \"{0}\" joins the DV-marked co-defendant case")
+        @ParameterizedTest(name = "marked offence URN \"{0}\" joins the normalised case")
         @ValueSource(strings = {"32dn1111111", " 32DN1111111", "32DN1111111 ", " 32Dn1111111 "})
-        void preprocess_coDefendantMarkerWithDifferentlyFormattedUrn_should_mark_defendant_case(final String urn) {
+        void preprocess_markedOffenceWithDifferentlyFormattedUrn_should_join_normalised_case(final String urn) {
             final Map<String, DomesticViolenceFodaContext> result = run(request(
                     List.of(defendant(DEF_1, "Alex", "Smith", null), defendant("def-2", "Sam", "Jones", null)),
-                    List.of(offence("off-1", DEF_1, urn, 1, null),
+                    List.of(offence("off-1", DEF_1, urn, 1, DV),
                             offence("off-2", "def-2", CASE_1, 2, DV)),
                     List.of(finalLine("off-1", "FO"))));
 
             assertThat(result).containsOnlyKeys(key(DEF_1, CASE_1), key("def-2", CASE_1));
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 1, 0);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 0);
             assertThat(result.get(key(DEF_1, CASE_1)).caseUrn()).isEqualTo(CASE_1);
         }
 
@@ -565,20 +657,76 @@ class DomesticViolenceFodaPreprocessorTest {
                     line("off-2", DEF_1, "RI", ResultLineDto.CategoryEnum.I)));
 
             assertThat(result).containsOnlyKeys(key(DEF_1, CASE_1));
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 2, 1, 1, 0);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 2, 1, 1, 0);
             assertThat(result.get(key(DEF_1, CASE_1)).allOffenceIds()).containsExactly("off-1", "off-2");
+        }
+
+        /** The defendant id is stripped for grouping like the URN (case kept: ids are case-sensitive). */
+        @Test
+        void preprocess_paddedDefendantId_should_join_same_group() {
+            final Map<String, DomesticViolenceFodaContext> result = run(singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV),
+                            offence("off-2", " " + DEF_1 + " ", CASE_1, 2, DV)),
+                    finalLine("off-1", "FO"),
+                    line("off-2", DEF_1, "RI", ResultLineDto.CategoryEnum.I)));
+
+            assertThat(result).containsOnlyKeys(key(DEF_1, CASE_1));
+            assertThat(result.get(key(DEF_1, CASE_1)).defendantId()).isEqualTo(DEF_1);
+            assertThat(result.get(key(DEF_1, CASE_1)).allOffenceIds()).containsExactly("off-1", "off-2");
+        }
+
+        /**
+         * The padded id is on the first (lowest orderIndex) offence: grouping and the name lookup tolerate
+         * the padding, but the warning carries the id exactly as the caller sent it, so the UI can match it.
+         */
+        @Test
+        void preprocess_paddedDefendantIdOnFirstOffence_should_emit_caller_id_and_name() {
+            final Map<String, DomesticViolenceFodaContext> result = run(singleDefendant(
+                    List.of(offence("off-1", " " + DEF_1 + " ", CASE_1, 1, DV)),
+                    finalLine("off-1", "FO")));
+
+            assertThat(result).containsOnlyKeys(key(DEF_1, CASE_1));
+            assertThat(result.get(key(DEF_1, CASE_1)).defendantId()).isEqualTo(" " + DEF_1 + " ");
+            assertThat(result.get(key(DEF_1, CASE_1)).defendantName()).isEqualTo("Alex Smith");
+        }
+
+        /** A caller padding the id in both offences[] and defendants[] still resolves the name. */
+        @Test
+        void preprocess_defendantIdPaddedInOffencesAndDefendants_should_resolve_name() {
+            final String padded = " " + DEF_1 + " ";
+            final Map<String, DomesticViolenceFodaContext> result = run(request(
+                    List.of(defendant(padded, "Alex", "Smith", null)),
+                    List.of(offence("off-1", padded, CASE_1, 1, DV)),
+                    List.of(line("off-1", padded, "FO", ResultLineDto.CategoryEnum.F))));
+
+            assertThat(result.get(key(DEF_1, CASE_1)).defendantId()).isEqualTo(padded);
+            assertThat(result.get(key(DEF_1, CASE_1)).defendantName()).isEqualTo("Alex Smith");
+        }
+
+        /** Group keys escape the separator: "A|B"+"C" and "A"+"B|C" are different defendant–case pairs. */
+        @Test
+        void preprocess_separatorInIds_should_not_merge_different_pairs() {
+            final Map<String, DomesticViolenceFodaContext> result = run(request(
+                    List.of(defendant("A|B", "Alex", "Smith", null), defendant("A", "Sam", "Jones", null)),
+                    List.of(offence("off-1", "A|B", "C", 1, DV), offence("off-2", "A", "B|C", 2, DV)),
+                    List.of(line("off-1", "A|B", "FO", ResultLineDto.CategoryEnum.F),
+                            line("off-2", "A", "RI", ResultLineDto.CategoryEnum.I))));
+
+            assertThat(result).hasSize(2);
+            assertThat(result.values()).extracting(DomesticViolenceFodaContext::defendantId)
+                    .containsExactlyInAnyOrder("A|B", "A");
         }
 
         @Test
         void preprocess_differentCaseUrns_should_stay_separate_groups() {
             final Map<String, DomesticViolenceFodaContext> result = run(singleDefendant(
                     List.of(offence("off-1", DEF_1, CASE_1, 1, DV),
-                            offence("off-2", DEF_1, CASE_2.toLowerCase(Locale.ROOT), 2, null)),
+                            offence("off-2", DEF_1, CASE_2.toLowerCase(Locale.ROOT), 2, DV)),
                     finalLine("off-1", "FO"),
                     finalLine("off-2", "FO")));
 
             assertThat(result).containsOnlyKeys(key(DEF_1, CASE_1), key(DEF_1, CASE_2));
-            assertThat(result.get(key(DEF_1, CASE_2)).dvMarkerCount()).isZero();
+            assertThat(result.get(key(DEF_1, CASE_2)).allOffenceIds()).containsExactly("off-2");
         }
     }
 
@@ -601,7 +749,7 @@ class DomesticViolenceFodaPreprocessorTest {
                     finalLine("off-2", "FO"),
                     line("off-2", DEF_1, "FODA", ResultLineDto.CategoryEnum.A)), padded);
 
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 2, 2, 1, 1);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 2, 2, 1, 1);
         }
 
         @Test
@@ -628,7 +776,7 @@ class DomesticViolenceFodaPreprocessorTest {
                     List.of(offence("off-1", DEF_1, CASE_1, 1, DV), offence("off-2", DEF_1, CASE_1, 2, DV)),
                     finalLine("off-1", "WDRN"), finalLine("off-1", code), finalLine("off-2", code)));
 
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 2, 2, 0, 0);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 2, 2, 0, 0);
         }
 
         /** Result-line short codes are trimmed like the configured codes. */
@@ -641,7 +789,7 @@ class DomesticViolenceFodaPreprocessorTest {
                     finalLine("off-1", parts[0]),
                     line("off-1", DEF_1, parts[1], ResultLineDto.CategoryEnum.A)));
 
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 0, 1);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 0, 1);
         }
 
         @Test
@@ -651,7 +799,7 @@ class DomesticViolenceFodaPreprocessorTest {
                     line("off-1", DEF_1, "RI", ResultLineDto.CategoryEnum.I),
                     finalLine("off-unknown", "FO")));
 
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 0, 0, 0);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 0, 0, 0);
         }
 
         @Test
@@ -660,7 +808,7 @@ class DomesticViolenceFodaPreprocessorTest {
                     List.of(offence("off-1", DEF_1, CASE_1, 1, DV)),
                     line("off-1", DEF_1, "FO", null)));
 
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 0, 0, 0);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 0, 0, 0);
         }
 
         @Test
@@ -670,7 +818,7 @@ class DomesticViolenceFodaPreprocessorTest {
                     line("off-1", "someone-else", "FO", ResultLineDto.CategoryEnum.F)));
 
             assertThat(result).containsOnlyKeys(key(DEF_1, CASE_1));
-            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 1, 0);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 0);
         }
 
         @Test
@@ -679,15 +827,30 @@ class DomesticViolenceFodaPreprocessorTest {
         }
 
         @Test
+        void preprocess_nullOffences_should_return_empty_map() {
+            assertThat(run(request(List.of(), null, List.of(finalLine("off-1", "FO"))))).isEmpty();
+        }
+
+        @Test
         void preprocess_nullConfigLists_should_treat_lists_as_empty() {
-            final PreprocessingDefinition empty = PreprocessingDefinition.builder()
-                    .type(DomesticViolenceFodaPreprocessor.QUALIFIER).build();
+            final PreprocessingDefinition markersOnly = PreprocessingDefinition.builder()
+                    .type(DomesticViolenceFodaPreprocessor.QUALIFIER).caseMarkerCodes(DV).build();
             final Map<String, DomesticViolenceFodaContext> result = preprocessor.preprocess(singleDefendant(
                     List.of(offence("off-1", DEF_1, CASE_1, 1, DV)),
                     finalLine("off-1", "WDRN"),
-                    finalLine("off-1", "FODA")), empty);
+                    finalLine("off-1", "FODA")), markersOnly);
 
-            assertCounts(result.get(key(DEF_1, CASE_1)), 0, 1, 1, 1, 0);
+            assertCounts(result.get(key(DEF_1, CASE_1)), 1, 1, 1, 0);
+        }
+
+        @Test
+        void preprocess_nullCaseMarkerCodes_should_produce_no_context() {
+            final PreprocessingDefinition empty = PreprocessingDefinition.builder()
+                    .type(DomesticViolenceFodaPreprocessor.QUALIFIER).build();
+
+            assertThat(preprocessor.preprocess(singleDefendant(
+                    List.of(offence("off-1", DEF_1, CASE_1, 1, DV)),
+                    finalLine("off-1", "FO")), empty)).isEmpty();
         }
     }
 }

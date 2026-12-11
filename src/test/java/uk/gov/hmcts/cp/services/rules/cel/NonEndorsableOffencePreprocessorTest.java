@@ -129,6 +129,21 @@ class NonEndorsableOffencePreprocessorTest {
             assertThat(result.get("off1").endorsementCount()).isEqualTo(1L);
         }
 
+        // Shared PreprocessorHelper trims result-line short codes (CRA-383)
+        @ParameterizedTest(name = "[{0}]")
+        @ValueSource(strings = {" LEP", "LEP ", " lep ", "\tLEP"})
+        void preprocess_paddedEndorsementCode_should_match_like_unpadded(final String padded) {
+            when(referencedataOffenceClient.lookupEndorsability("RT88026")).thenReturn(Endorsability.NON_ENDORSABLE);
+            DraftValidationRequest request = request(offence("off1", "RT88026"),
+                    List.of(resultLine("rl1", padded, "off1")));
+
+            Map<String, NonEndorsableOffenceContext> result = preprocessor.preprocess(request, config);
+
+            assertThat(result).containsOnlyKeys("off1");
+            assertThat(result.get("off1").endorsementCount()).isEqualTo(1L);
+            assertThat(result.get("off1").disqualificationCount()).isEqualTo(0L);
+        }
+
     }
 
     @Nested

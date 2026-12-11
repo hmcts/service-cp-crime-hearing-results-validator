@@ -24,7 +24,7 @@
 - **Rationale**: `AffectedDefendant` only has `defendantId` + `message`. In CPP a defendant id is per prosecution case (linked across cases by `masterDefendantId`), so the id identifies the defendant–case pair, and the UI renders DEFENDANT-level warnings above that defendant's first offence (matches Jira placement). `DefaultValidationService` appends every warning without merging, so per-combination issues and AC9 coexistence hold.
 - **Risk**: a caller reusing one defendantId across cases would get two indistinguishable warnings — not expected in CPP; documented.
 
-## R5 — When is a case DV-marked?
+## R5 — When is a case DV-marked? *(Superseded 2026-12-11 by R-AC10)*
 
 - **Decision**: a case is DV-marked if any offence (any defendant) with that `caseUrn` lists a configured code.
 - **Rationale**: markers are case-level; tolerant of partial population by the caller.
@@ -91,3 +91,28 @@
   fixture cannot show that.
 - **Alternatives considered**: all 25 excluded codes on the other offence (rejected — the excluded list is already
   exhaustively parameterised in AC2/AC4; a representative set per result class is sufficient).
+
+## R-AC10 — Linked court application offences (2026-12-11, supersedes R5)
+
+- **Decision**: an offence counts for DR-DV-018 only if its **own** `caseMarkers` contain a configured DV code.
+  Offences without it in a `(defendantId, caseUrn)` group are skipped; the group is DV-marked iff it has at
+  least one such offence. R5's case-wide marker lookup is dropped.
+- **Rationale**: Jira v4 AC10 — application offences are not case offences. Both callers send application /
+  court-order offences with the linked case's URN and defendant id (so they would join the case group) but
+  never with case markers, and put the case's markers on every case offence. The marker therefore identifies
+  a case offence of a DV case, with no contract change and no change to the (already merged) UI code.
+- **Alternatives considered**: (a) explicit `OffenceDto.isApplicationOffence` / `applicationId` — robust but
+  needs an API release plus UI and hearing-backend changes; kept as a follow-up option. (b) treat offences
+  whose `caseUrn` matches no other marked offence as application offences — fails when the application
+  shares the case URN, which is the AC10 scenario.
+
+## R-FR013 — Keep every Jira clause in the YAML condition (2026-12-11)
+
+- **Decision**: `DR-DV-018.yaml` states all four warning-condition clauses, including clause 1 via
+  `dvMarkerCount > 0`, even though the preprocessor only builds contexts for DV-marked groups (so the value
+  is always 1 in practice).
+- **Rationale**: Constitution Principle I — condition expressions live in YAML so business reviewers can
+  read the whole rule without Java. Readability and a defensive guard outweigh one redundant comparison.
+- **Alternatives considered**: drop the field and rely on the preprocessor plus a YAML comment (rejected:
+  clause 1 becomes invisible to the YAML-level contract); build contexts for all groups again so the count
+  can be 0 (rejected: re-adds per-request work for every non-DV hearing for no behavioural gain).

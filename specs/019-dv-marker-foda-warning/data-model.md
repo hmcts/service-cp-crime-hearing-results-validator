@@ -24,14 +24,14 @@ Reused: `excludedFinalShortCodes` (non-substantive final results).
 | `defendantId` | `String` | Per-case defendant id (`OffenceDto.defendantId`) |
 | `defendantName` | `String` | Full name from `defendants[]`, `"Unknown"` if absent |
 | `caseUrn` | `String` | Case the group belongs to |
-| `dvMarkerCount` | `long` | 1 if case DV-marked, else 0 |
+| `dvMarkerCount` | `long` | 1 — the group's offences carry the DV marker (always 1 for built contexts; states Jira clause 1 in YAML, FR-013) |
 | `offenceCount` | `long` | Offences for defendant on case |
 | `finalOffenceCount` | `long` | Of those, with ≥1 `F` line |
 | `substantiveFinalOffenceCount` | `long` | Of those, with ≥1 non-excluded `F` line |
 | `fodaCount` | `long` | Of those, with ≥1 suppressing (FODA) line |
 | `allOffenceIds` | `List<String>` | Offence ids, ordered by `orderIndex` (nulls last), then input order |
 
-- `toCelContext()` → `dvMarkerCount`, `offenceCount`, `finalOffenceCount`, `substantiveFinalOffenceCount`, `fodaCount`.
+- `toCelContext()` → `dvMarkerCount`, `offenceCount`, `finalOffenceCount`, `substantiveFinalOffenceCount`, `fodaCount`. `dvMarkerCount` is always 1 for the DV-marked groups the preprocessor builds; it stays so the YAML states Jira clause 1 (FR-013, Principle I).
 - `getDefendantIdSet("defendantId")` → `[defendantId]`; other names → `IllegalArgumentException`.
 - `getOffenceIdSet("allOffenceIds")` → `allOffenceIds`; other names → `IllegalArgumentException`.
 - Overrides `defendantId()`.
@@ -43,14 +43,16 @@ Invariant: `substantiveFinalOffenceCount ≤ finalOffenceCount ≤ offenceCount`
 Qualifier `dv-marker-foda-missing`.
 
 ```text
-if offences empty → {}
+if offences null or empty → {}
 markerCodes   = upperSet(config.caseMarkerCodes)
 excluded      = upperSet(config.excludedFinalShortCodes)
 suppressing   = upperSet(config.suppressingShortCodes)
 linesByOffence = groupResultsByOffence(request)
-dvCases = { caseUrn | any offence on caseUrn has a caseMarkers entry (trim, upper) ∈ markerCodes }
-groups  = offences with non-blank caseUrn and defendantId, grouped by (defendantId, caseUrn), insertion order
+groups  = offences with non-blank caseUrn and defendantId whose OWN caseMarkers (trim, upper) ∩ markerCodes ≠ ∅,
+          grouped by (defendantId, caseUrn), insertion order
+          // AC10: unmarked = application offence (or non-DV case) → no group, no context, no counting work
 for each group:
+   dvMarkerCount = 1
    for each offence: lines = linesByOffence[offenceId] (or [])
       final       = any line.category == F
       substantive = any line.category == F && upper(shortCode) ∉ excluded
@@ -111,7 +113,6 @@ rule:
       name: "Domestic Violence case finally resulted without FODA"
       expression: >-
         dvMarkerCount > 0
-        && offenceCount > 0
         && finalOffenceCount == offenceCount
         && substantiveFinalOffenceCount > 0
         && fodaCount == 0

@@ -1,6 +1,6 @@
 # Implementation Plan: DR-DV-018 Domestic Violence Case Marker Without FODA – Warning
 
-**Branch**: `dev/CRA-383` | **Date**: 2026-11-24 (refreshed 2026-12-01 for Jira v2; re-audited 2026-12-04) | **Spec**: [spec.md](spec.md)
+**Branch**: `dev/CRA-383` | **Date**: 2026-11-24 (refreshed 2026-12-01 for Jira v2; re-audited 2026-12-04; refreshed 2026-12-11 for Jira v4 / AC10) | **Spec**: [spec.md](spec.md)
 **Input**: Feature specification from `specs/019-dv-marker-foda-warning/spec.md`
 
 ## Summary
@@ -132,7 +132,6 @@ See [research.md](research.md). Key decisions:
 
 ```text
 dvMarkerCount > 0
-  && offenceCount > 0
   && finalOffenceCount == offenceCount
   && substantiveFinalOffenceCount > 0
   && fodaCount == 0
@@ -151,6 +150,7 @@ dvMarkerCount > 0
 | AC7 multi-defendant / multi-case → per combination | ✔ | ✔ (2 defs × 2 cases, mixed outcome) | ✔ | ✔ |
 | AC8 WARNING, `isValid=true`; amend (add FODA) → cleared | ✔ (YAML severity) | ✔ (two calls) | ✔ (two calls) | ✔ |
 | AC9 alongside other warnings (DR-CONV-006 offence-level) | ✔ (rule-level: DR-DV-018 + DR-CONV-006 `CelValidationRule` on one request) | ✔ | ✔ | ✔ |
+| AC10 linked application offences ignored; application alone → none | ✔ (preprocessor + scenario) | ✔ | ✔ | ✔ ×2 |
 
 Edge cases (unit only): null/empty request lists, blank `caseUrn`, null `caseMarkers`, marker code case-insensitivity,
 offence with F + I lines counts as final, one warning per combination regardless of offence count,
@@ -303,3 +303,60 @@ Final `/code-review` against Jira v2 (items 3–8; items 1–2, dependency pin a
 
 Constitution re-check: all PASS (Principle I — YAML unchanged; VIII — helper and rule tests red before the fix / under mutation).
 
+### Refresh 2026-12-11 — Jira v4 / AC10 (BA answers, Simon Bartlett)
+
+Jira v4 changes: "in that hearing" wording (condition 2, AC1–AC4) and **new AC10** — offences of a court
+application linked to the DV case and listed in the same hearing are ignored; an application heard on its own
+never warns. AC3 confirmed unchanged; `I`+`F` on one offence "not a valid scenario"; FODA is an offence result.
+"In that hearing" needs no change: the request only carries the hearing's offences.
+
+**Caller analysis** (`team/CRA-383` of `cpp-ui-hearing` `results-validation.ts` and `cpp-context-hearing`
+`ValidationRequestMapper`): application and court-order offences are sent in `offences[]` with the **linked
+case's URN and case defendant id** — so today they join the case's `(defendantId, caseUrn)` group, and an
+adjourned application suppresses the warning (AC10 fails). Both callers send them **without case markers**
+(UI omits the field; backend sends `[]`), while every case offence carries its case's markers. The request
+has no application flag.
+
+**Decision (R-AC10)**: infer, validator-only, no contract change. Within each `(defendantId, caseUrn)` group
+the preprocessor evaluates only offences whose **own** `caseMarkers` contain a configured DV code;
+`dvMarkerCount = 1` iff the group has at least one such offence *(superseded 2026-12-11: only DV-marked offences form groups and `dvMarkerCount` was removed — tasks Phase 17)*; offences without it are skipped (they are
+application / court-order offences, or the case is not DV-marked). The case-wide `findMarkedCases` lookup
+(R5, "any offence on the URN marks the whole case") is removed — it is exactly what pulled application
+offences in. `offenceCount` / `allOffenceIds` count only evaluated offences. YAML and CEL unchanged.
+
+| Repo | Change |
+|------|--------|
+| validator | `DomesticViolenceFodaPreprocessor` per-offence marker filter; tests for AC10 at unit, scenario, IT, API and `.http`; tests built on R5 ("co-defendant's marker marks the case", differently formatted URN on the marker-only offence) rewritten to the new semantics |
+| `cpp-ui-hearing` | spec test: application offence carries no `caseMarkers` even when the linked case is DV-marked (behaviour already correct, previously unpinned) |
+| `cpp-context-hearing` | javadoc on `mapCourtApplication` naming the DR-DV-018 / AC10 dependency (already pinned by `ValidationRequestMapperTest.shouldMapEmptyCaseMarkersForCourtApplicationOffenceEvenWhenLinkedCaseIsMarked`) |
+
+**Risk**: relies on the caller convention "markers on every case offence, none on application offences".
+Both callers implement and (after this change) test it; an explicit `OffenceDto` application flag remains a
+possible follow-up if a third caller appears. Offence-id collisions between a case offence and its
+application copy are de-duplicated by both callers in favour of the case version (unchanged).
+
+Constitution re-check: I PASS (YAML/CEL unchanged, logic stays a count in CEL); III PASS (registry dispatch
+unchanged); VI PASS; VII PASS; VIII — AC10 tests written and seen red before the preprocessor change.
+
+### Refresh 2026-12-11 (second pass) — `/code-review:review` nits
+
+Groups are built from DV-marked offences only (no context otherwise); `offences: null` is treated as empty;
+the always-true `offenceCount > 0` is dropped from the CEL condition (this pass also dropped `dvMarkerCount`; the third pass restored it for FR-013)
+(`finalOffenceCount == offenceCount && substantiveFinalOffenceCount > 0 && fodaCount == 0`); short codes,
+marker codes and case URNs use `strip()` (agrees with `isBlank()` on Unicode whitespace); the defendant id
+is stripped for the group key and context. The shared trimming is a deliberate cross-rule change (spec
+SC-003) pinned by one padded-code regression test per affected preprocessor. Tasks Phase 17.
+
+### Refresh 2026-12-11 (third pass) — restore `dvMarkerCount` (FR-013, Principle I)
+
+The second-pass removal of `dvMarkerCount` moved Jira warning-condition clause 1 ("the case has the Domestic
+Violence case marker") from `DR-DV-018.yaml` into Java, contrary to Constitution Principle I (YAML/CEL
+Rule-First, non-negotiable: condition expressions live in YAML so BAs can read them). Reverted:
+`DomesticViolenceFodaContext` regains `dvMarkerCount` (always 1 for the DV-marked groups the preprocessor
+builds — documented), `toCelContext()` exposes five variables, and the condition is again
+`dvMarkerCount > 0 && finalOffenceCount == offenceCount && substantiveFinalOffenceCount > 0 && fodaCount == 0`
+(replacing the comment-only note). Kept: DV-only grouping, `offences: null` guard, `strip()`, defendant-id
+normalisation, removal of the always-true `offenceCount > 0` (implied by clause 3, not a Jira clause).
+Tests: context test (five variables), YAML count-shape test restores "AC6 no DV marker" (`dvMarkerCount` 0
+→ false) proving the CEL guard, preprocessor tests assert `dvMarkerCount` 1 on built contexts. Tasks Phase 18.
+Constitution re-check: I now PASS (all four clauses in YAML); III, VI, VII, VIII PASS.

@@ -61,6 +61,13 @@ class PreprocessorHelperTest {
         }
 
         @Test
+        void upperSet_unicodeWhitespacePadded_should_be_stripped() {
+            Set<String> result = PreprocessorHelper.upperSet(List.of("\u2003dv\u2003", "\u2009FODA"));
+
+            assertThat(result).containsExactlyInAnyOrder("DV", "FODA");
+        }
+
+        @Test
         void upperSet_nullAndBlankEntries_should_be_ignored() {
             Set<String> result = PreprocessorHelper.upperSet(Arrays.asList("dv", null, "", "   ", "FODA"));
 
@@ -81,6 +88,12 @@ class PreprocessorHelperTest {
     @Nested
     @DisplayName("upperOrNull")
     class UpperOrNull {
+
+        /** isBlank() and strip() agree on Unicode whitespace (e.g. U+2003 em space), unlike trim(). */
+        @Test
+        void upperOrNull_unicodeWhitespacePadded_should_be_stripped() {
+            assertThat(PreprocessorHelper.upperOrNull("\u2003wdrn\u2003")).isEqualTo("WDRN");
+        }
 
         @Test
         void upperOrNull_null_input_returns_null() {

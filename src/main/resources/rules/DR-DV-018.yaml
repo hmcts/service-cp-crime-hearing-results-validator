@@ -3,10 +3,11 @@ rule:
   title: "Domestic Violence case finally resulted without FODA"
   description: >-
     Warns, per defendant per case, when a case carries the Domestic Violence case marker,
-    every offence for the defendant on that case has a final (category F) result, at least
+    every offence for the defendant on that case in the hearing has a final (category F) result, at least
     one final result is substantive (not an excluded result), and FODA (Finding of Domestic
-    Abuse) has not been entered on any of those offences. Advisory only; does not block
-    sharing (CRA-383).
+    Abuse) has not been entered on any of those offences. Only offences that themselves
+    carry the DV marker are case offences; linked court application offences (sent without
+    case markers) are ignored (AC10). Advisory only; does not block sharing (CRA-383).
   priority: 19000
   enabled: true
 
@@ -16,7 +17,7 @@ rule:
     # case-insensitively against OffenceDto.caseMarkers. Never matched on display label.
     caseMarkerCodes:
       - DV
-    # Presence on any offence for the defendant on the case suppresses the warning.
+    # Presence on any DV-marked (case) offence for the defendant on the case suppresses the warning.
     suppressingShortCodes:
       - FODA
     # Category F results that are not a substantive outcome.
@@ -50,9 +51,10 @@ rule:
   conditions:
     - id: "AC1"
       name: "Domestic Violence case finally resulted without FODA"
+      # The four Jira warning-condition clauses, in order. dvMarkerCount is always 1 for the groups the
+      # preprocessor builds (DV-marked offences only); clause 1 is stated here so the rule reads in full.
       expression: >-
         dvMarkerCount > 0
-        && offenceCount > 0
         && finalOffenceCount == offenceCount
         && substantiveFinalOffenceCount > 0
         && fodaCount == 0

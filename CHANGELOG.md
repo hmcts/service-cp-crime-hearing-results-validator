@@ -17,12 +17,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   FODA suppresses only for that defendant on that case (a co-defendant's FODA, or FODA on another
   case, does not); a result line with no category is not final, and an offence with both interim and
   final lines counts as finally resulted. The marker is matched on its code, never the display label.
+  Only offences that themselves carry the DV marker are evaluated, so offences of a linked court
+  application or court order (sent by callers with the case's URN and defendant id but no case
+  markers) are ignored: an adjourned application no longer holds back the warning, and an application
+  heard without its case never warns (Jira v4 AC10).
   One person on two cases (separate per-case defendant ids) is evaluated per case; case URNs are
-  compared trimmed and case-insensitively, and offences without a `caseUrn` / `defendantId` are
-  skipped. Result-line short codes are compared trimmed (`" foda "` suppresses), and a final line
-  with a blank short code is never a substantive outcome. Marker codes, excluded results and the suppressing FODA code are YAML-configurable. Requires
-  `api-cp-crime-hearing-results-validator` with the new optional `OffenceDto.caseMarkers` field;
-  seeded by `V1.020__insert_dr_dv_018.sql` (CRA-383).
+  compared stripped and case-insensitively, and offences without a `caseUrn` / `defendantId` are
+  skipped. Result-line short codes are compared stripped (`" foda "` suppresses), and a final line
+  with a blank short code is never a substantive outcome. Marker codes, excluded results and the
+  suppressing FODA code are YAML-configurable. Requires `api-cp-crime-hearing-results-validator`
+  with the new optional `OffenceDto.caseMarkers` field; seeded by `V1.020__insert_dr_dv_018.sql`
+  (CRA-383).
 - **DR-BAIL-015** — Pre-release bail conditions on a conditional bail result: raises an ERROR when
   a conditional bail parent result (`RC`, `RCBV`, `BAILREVC`, `REMCB`, `REMCBY`, `RCCCB`, `CCIC`,
   `CCSC`) has one or more pre-release bail condition child results (`PREBC`, `PRBCO`, `PRBCP1`–`PRBCP8`,
@@ -67,9 +72,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `README.md`: Current Rules now states the shipped rule / registered preprocessor count (17 / 17) and
   the stale "Fourteen preprocessors" note is corrected; `CLAUDE.md` and `.claude/rules/design_rules.md`
   list `DomesticViolenceFodaPreprocessor` (CRA-383).
-- `PreprocessorHelper.upperOrNull` (and so `hasUpperCode` / `anyShortCodeIn`) now trims result-line
-  short codes and treats a blank code as absent, matching the trimming `upperSet` already applies to
-  configured codes; every rule using these helpers now matches padded codes such as `"WDRN "` (CRA-383).
+- `PreprocessorHelper.upperOrNull` (and so `hasUpperCode` / `anyShortCodeIn`) now strips result-line
+  short codes (Unicode-aware) and treats a blank code as absent, matching the stripping `upperSet`
+  applies to configured codes; every rule using these helpers now matches padded codes such as
+  `"WDRN "` (CRA-383).
 - Renumbered validation rule IDs into a single global sequence ordered by priority:
   `DR-SENT-002` → `DR-SENT-001` (1000), `DR-DISQ-001` → `DR-DISQ-002` (2000),
   `DR-CTL-001` → `DR-CTL-003` (3000), `DR-YRO-001` → `DR-YRO-004` (4000), and the new

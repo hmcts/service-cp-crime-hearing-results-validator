@@ -9,6 +9,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import uk.gov.hmcts.cp.openapi.model.DefendantDto;
 import uk.gov.hmcts.cp.openapi.model.DraftValidationRequest;
 import uk.gov.hmcts.cp.openapi.model.Prompt;
@@ -125,6 +127,27 @@ class CommunityOrderEndDatePreprocessorTest {
             assertThat(ctx.cureViolationCount()).isZero();
             assertThat(ctx.curaViolationCount()).isZero();
             assertThat(ctx.aarViolationCount()).isZero();
+        }
+
+        // Shared PreprocessorHelper trims result-line short codes (CRA-383)
+        @ParameterizedTest
+        @CsvSource({"' COEW', 'CUR '", "'COEW ', ' CUR'", "' coew ', ' cur '"})
+        void preprocess_paddedOrderAndCurCodes_should_match_like_unpadded(final String orderCode,
+                                                                          final String curCode) {
+            DraftValidationRequest req = request(
+                    LocalDate.of(2026, 1, 1),
+                    List.of(
+                            orderLine("rl-order", orderCode, "d1", "off1", "2026-10-30"),
+                            requirementLine("rl-cur", curCode, "d1", "off1", "endDate", "2026-11-30")
+                    ),
+                    List.of(defendant("d1", "John", "Smith")));
+
+            Map<String, CommunityOrderContext> result = preprocessor.preprocess(req, config);
+
+            assertThat(result).containsKey("d1");
+            CommunityOrderContext ctx = result.get("d1");
+            assertThat(ctx.curViolationCount()).isEqualTo(1L);
+            assertThat(ctx.curViolationOffenceIds()).containsExactly("off1");
         }
 
         @Test

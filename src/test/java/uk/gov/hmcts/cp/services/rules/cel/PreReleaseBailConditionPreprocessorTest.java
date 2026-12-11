@@ -593,6 +593,27 @@ class PreReleaseBailConditionPreprocessorTest {
 
             assertThat(preprocessor.preprocess(req, config)).containsKey("off1");
         }
+
+        // Shared PreprocessorHelper trims result-line short codes (CRA-383)
+        @ParameterizedTest(name = "[{0}]")
+        @ValueSource(strings = {" %s", "%s ", " %s ", "\t%s"})
+        void preprocess_paddedParentAndChildCodes_should_match_like_unpadded(final String padding) {
+            final DraftValidationRequest req = buildRequest(
+                    List.of(
+                            resultLine("rl1", padding.formatted("RC"), "d1", "off1"),
+                            resultLine("rl2", padding.formatted("prebc"), "d1", "off1")),
+                    List.of(defendant("d1", ADULT_DOB)));
+
+            final Map<String, PreReleaseBailContext> result =
+                    preprocessor.preprocess(req, config);
+
+            assertThat(result).hasSize(1);
+            final PreReleaseBailContext ctx = result.get("off1");
+            assertThat(ctx).isNotNull();
+            assertThat(ctx.isRemandBail()).isEqualTo(1L);
+            assertThat(ctx.isAdult()).isEqualTo(1L);
+            assertThat(ctx.hearingHasRemandAdult()).isEqualTo(1L);
+        }
     }
 
     @Nested

@@ -141,12 +141,11 @@ class DomesticViolenceFodaRuleIT extends IntegrationTestBase {
             validate(singleOffence("h-ac1", line("off-1", "def-1", "FO", "F")))
                     .andExpect(jsonPath("$.isValid", is(true)))
                     .andExpect(jsonPath("$.warnings", hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].ruleId", is("DR-DV-018")))
-                    .andExpect(jsonPath("$.warnings[0].severity", is("WARNING")))
-                    .andExpect(jsonPath("$.warnings[0].validationLevel", is("DEFENDANT")))
-                    .andExpect(jsonPath("$.warnings[0].affectedDefendants", hasSize(1)))
-                    .andExpect(jsonPath("$.warnings[0].affectedDefendants[0].defendantId", is("def-1")))
-                    .andExpect(jsonPath("$.warnings[0].affectedDefendants[0].message", is(EXPECTED_MESSAGE)))
+                    .andExpect(jsonPath(DV_WARNINGS, hasSize(1)))
+                    .andExpect(jsonPath(DV_WARNINGS + ".severity", contains("WARNING")))
+                    .andExpect(jsonPath(DV_WARNINGS + ".validationLevel", contains("DEFENDANT")))
+                    .andExpect(jsonPath(DV_WARNINGS + ".affectedDefendants[*].defendantId", contains("def-1")))
+                    .andExpect(jsonPath(DV_WARNINGS + ".affectedDefendants[*].message", contains(EXPECTED_MESSAGE)))
                     .andExpect(jsonPath(DV_ERRORS, empty()));
         }
     }
@@ -512,16 +511,35 @@ class DomesticViolenceFodaRuleIT extends IntegrationTestBase {
                     .andExpect(jsonPath(DV_WARNINGS + ".affectedDefendants[*].defendantId", contains("def-1")));
         }
 
+        /** AC4 applies per defendant: def-1's only result is excluded, so only def-2 warns. */
         @Test
-        void validate_coDefendantMarkerWithDifferentlyFormattedUrn_should_mark_whole_case() throws Exception {
+        void validate_coDefendantWithOnlyExcludedResult_should_warn_only_for_other_defendant() throws Exception {
+            validate(body("h-ac7h",
+                    List.of(DEF_1_JSON, defendant("def-2", "Sam", "Jones", null)),
+                    List.of(offence("off-1", "def-1", CASE_1, 1, DV),
+                            offence("off-2", "def-2", CASE_1, 2, DV)),
+                    List.of(line("off-1", "def-1", "WDRN", "F"),
+                            line("off-2", "def-2", "FO", "F"))))
+                    .andExpect(jsonPath(DV_WARNINGS, hasSize(1)))
+                    .andExpect(jsonPath(DV_WARNINGS + ".affectedDefendants[*].defendantId", contains("def-2")));
+        }
+
+        /**
+         * def-1's padded-URN offence (FO) and canonical-URN offence (RI) are one case only if URNs are
+         * normalised; then AC3 holds def-1 back. Without normalisation def-1 would also warn.
+         */
+        @Test
+        void validate_differentlyFormattedUrnsOfOneCase_should_merge_into_one_group() throws Exception {
             validate(body("h-ac7d",
                     List.of(DEF_1_JSON, defendant("def-2", "Sam", "Jones", null)),
-                    List.of(offence("off-1", "def-1", " 32dn1111111 ", 1, NO_MARKERS),
-                            offence("off-2", "def-2", CASE_1, 2, DV)),
+                    List.of(offence("off-1", "def-1", " 32dn1111111 ", 1, DV),
+                            offence("off-3", "def-1", CASE_1, 2, DV),
+                            offence("off-2", "def-2", CASE_1, 3, DV)),
                     List.of(line("off-1", "def-1", "FO", "F"),
-                            line("off-2", "def-2", "RI", "I"))))
+                            line("off-3", "def-1", "RI", "I"),
+                            line("off-2", "def-2", "FO", "F"))))
                     .andExpect(jsonPath(DV_WARNINGS, hasSize(1)))
-                    .andExpect(jsonPath(DV_WARNINGS + ".affectedDefendants[*].defendantId", contains("def-1")));
+                    .andExpect(jsonPath(DV_WARNINGS + ".affectedDefendants[*].defendantId", contains("def-2")));
         }
     }
 
@@ -585,6 +603,62 @@ class DomesticViolenceFodaRuleIT extends IntegrationTestBase {
                     .andExpect(jsonPath(URG_WARNINGS, hasSize(1)))
                     .andExpect(jsonPath(URG_WARNINGS + ".validationLevel", contains("DEFENDANT")))
                     .andExpect(jsonPath(URG_WARNINGS + ".affectedDefendants[*].defendantId", contains("def-1")));
+        }
+    }
+
+    // ── US5 ───────────────────────────────────────────────────────────────────
+
+    @Nested
+    @DisplayName("AC10 – linked application offences are ignored")
+    class Ac10ApplicationOffences {
+
+        /** Callers send application offences with the case's URN and defendant id but no case markers. */
+        @Test
+        void validate_sentencedDvCaseWithAdjournedApplication_should_warn() throws Exception {
+            validate(body("h-ac10a", List.of(DEF_1_JSON),
+                    List.of(offence("off-1", "def-1", CASE_1, 1, DV),
+                            offence("app-1", "def-1", CASE_1, 2, "[]")),
+                    List.of(line("off-1", "def-1", "IMP", "F"),
+                            line("app-1", "def-1", "ADJ", "I"))))
+                    .andExpect(jsonPath("$.isValid", is(true)))
+                    .andExpect(jsonPath(DV_WARNINGS, hasSize(1)))
+                    .andExpect(jsonPath(DV_WARNINGS + ".affectedDefendants[*].defendantId", contains("def-1")));
+        }
+
+        @Test
+        void validate_fodaOnlyOnApplicationOffence_should_still_warn() throws Exception {
+            validate(body("h-ac10-foda", List.of(DEF_1_JSON),
+                    List.of(offence("off-1", "def-1", CASE_1, 1, DV),
+                            offence("app-1", "def-1", CASE_1, 2, NO_MARKERS)),
+                    List.of(line("off-1", "def-1", "IMP", "F"),
+                            line("app-1", "def-1", "FODA", "A"))))
+                    .andExpect(jsonPath(DV_WARNINGS, hasSize(1)));
+        }
+
+        /** Two defendants, each with a linked application: neither application holds back or suppresses. */
+        @Test
+        void validate_twoDefendantsEachWithApplication_should_warn_for_both() throws Exception {
+            validate(body("h-ac10c",
+                    List.of(DEF_1_JSON, defendant("def-2", "Sam", "Jones", null)),
+                    List.of(offence("off-1", "def-1", CASE_1, 1, DV),
+                            offence("off-2", "def-2", CASE_1, 2, DV),
+                            offence("app-1", "def-1", CASE_1, 3, "[]"),
+                            offence("app-2", "def-2", CASE_1, 4, NO_MARKERS)),
+                    List.of(line("off-1", "def-1", "FO", "F"),
+                            line("app-1", "def-1", "RI", "I"),
+                            line("off-2", "def-2", "IMP", "F"),
+                            line("app-2", "def-2", "FODA", "A"))))
+                    .andExpect(jsonPath(DV_WARNINGS, hasSize(2)))
+                    .andExpect(jsonPath(DV_WARNINGS + ".affectedDefendants[*].defendantId",
+                            containsInAnyOrder("def-1", "def-2")));
+        }
+
+        @Test
+        void validate_applicationHeardOnItsOwn_should_not_warn() throws Exception {
+            validate(body("h-ac10b", List.of(DEF_1_JSON),
+                    List.of(offence("app-1", "def-1", CASE_1, 1, NO_MARKERS)),
+                    List.of(line("app-1", "def-1", "IMP", "F"))))
+                    .andExpect(jsonPath(DV_WARNINGS, hasSize(0)));
         }
     }
 }

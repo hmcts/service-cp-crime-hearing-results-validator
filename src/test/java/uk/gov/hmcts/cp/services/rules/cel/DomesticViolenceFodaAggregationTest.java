@@ -1,6 +1,7 @@
 package uk.gov.hmcts.cp.services.rules.cel;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -48,7 +49,7 @@ class DomesticViolenceFodaAggregationTest {
     @BeforeEach
     void setUp() {
         final FeatureToggleService toggle = mock(FeatureToggleService.class);
-        when(toggle.isFeatureEnabled(anyString())).thenReturn(true);
+        when(toggle.isFeatureEnabled(anyString(), anyBoolean())).thenReturn(true);
         final List<ValidationRule> rules = List.of(
                 rule("rules/DR-CONV-006.yaml", new NoConvictionPreprocessor()),
                 rule("rules/DR-URG-008.yaml", new ConditionalBailPreprocessor()),

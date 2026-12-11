@@ -77,6 +77,14 @@ class DomesticViolenceFodaRuleYamlTest {
             assertThat(condition().errorMessageTemplate()).isNull();
         }
 
+        /** FR-013 / Principle I: the YAML condition states all four Jira warning-condition clauses. */
+        @Test
+        void load_condition_should_state_all_four_jira_clauses() {
+            assertThat(condition().expression().replaceAll("\\s+", " ").trim()).isEqualTo(
+                    "dvMarkerCount > 0 && finalOffenceCount == offenceCount"
+                            + " && substantiveFinalOffenceCount > 0 && fodaCount == 0");
+        }
+
         @Test
         void load_messageTemplate_should_match_exact_wording() {
             assertThat(condition().messageTemplate().replaceAll("\\s+", " ").trim())

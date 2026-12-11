@@ -38,3 +38,11 @@
 
 The hearing results UI/BFF populates `caseMarkers` from the hearing's copy of each prosecution case's
 markers (propagated by progression via `case-markers-shared-with-hearings`).
+
+## Application offences (AC10, 2026-12-11)
+
+Callers MUST NOT put case markers on offences that belong to a court application or court order, even when
+the linked case is DV-marked (they carry the linked case's `caseUrn` and defendant id). DR-DV-018 relies on
+this to ignore application offences: only offences that themselves carry the DV marker are evaluated.
+Pinned by `cpp-context-hearing` `ValidationRequestMapperTest.shouldMapEmptyCaseMarkersForCourtApplicationOffenceEvenWhenLinkedCaseIsMarked`
+and the matching `cpp-ui-hearing` `results-validation.spec.ts` test.

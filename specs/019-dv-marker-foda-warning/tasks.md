@@ -78,8 +78,8 @@ see red, revert).
 **Purpose**: everything the story phases depend on. No user story work before this is done.
 
 - [X] T005 Add `List<String> caseMarkerCodes` and `List<String> suppressingShortCodes` to the end of `PreprocessingDefinition` in `src/main/java/uk/gov/hmcts/cp/services/rules/cel/PreprocessingDefinition.java`, preceded by a comment `// Domestic-violence-FODA-specific fields (used by DomesticViolenceFodaPreprocessor)`; `@Builder` keeps existing callers compiling
-- [X] T006 [P] Write failing `DomesticViolenceFodaContextTest` in `src/test/java/uk/gov/hmcts/cp/services/rules/cel/DomesticViolenceFodaContextTest.java` (pattern: `ConditionalBailContextTest`): `toCelContext()` returns exactly the 5 keys `dvMarkerCount`, `offenceCount`, `finalOffenceCount`, `substantiveFinalOffenceCount`, `fodaCount` with the record's values; `getDefendantIdSet("defendantId")` → `[defendantId]`; `getOffenceIdSet("allOffenceIds")` → `allOffenceIds`; unknown set names on both → `IllegalArgumentException`; `defendantId()` and `defendantName()` return the record values. Compile against a stub record whose methods throw `UnsupportedOperationException`, run, confirm red
-- [X] T007 Implement `DomesticViolenceFodaContext` record in `src/main/java/uk/gov/hmcts/cp/services/rules/cel/DomesticViolenceFodaContext.java` per `data-model.md` §3 (fields `defendantId, defendantName, caseUrn, dvMarkerCount, offenceCount, finalOffenceCount, substantiveFinalOffenceCount, fodaCount, allOffenceIds`; constants `DEFENDANT_ID_SET="defendantId"`, `ALL_OFFENCE_IDS_SET="allOffenceIds"`; Javadoc); T006 green
+- [X] T006 [P] Write failing `DomesticViolenceFodaContextTest` in `src/test/java/uk/gov/hmcts/cp/services/rules/cel/DomesticViolenceFodaContextTest.java` (pattern: `ConditionalBailContextTest`): `toCelContext()` returns exactly the 5 keys `dvMarkerCount`, `offenceCount`, `finalOffenceCount`, `substantiveFinalOffenceCount`, `fodaCount` with the record's values; `getDefendantIdSet("defendantId")` → `[defendantId]`; `getOffenceIdSet("allOffenceIds")` → `allOffenceIds`; unknown set names on both → `IllegalArgumentException`; `defendantId()` and `defendantName()` return the record values. Compile against a stub record whose methods throw `UnsupportedOperationException`, run, confirm red *(Superseded 2026-12-11: `dvMarkerCount` removed; groups without a DV-marked offence produce no context — Phase 17.)*
+- [X] T007 Implement `DomesticViolenceFodaContext` record in `src/main/java/uk/gov/hmcts/cp/services/rules/cel/DomesticViolenceFodaContext.java` per `data-model.md` §3 (fields `defendantId, defendantName, caseUrn, dvMarkerCount, offenceCount, finalOffenceCount, substantiveFinalOffenceCount, fodaCount, allOffenceIds`; constants `DEFENDANT_ID_SET="defendantId"`, `ALL_OFFENCE_IDS_SET="allOffenceIds"`; Javadoc); T006 green *(Superseded 2026-12-11: `dvMarkerCount` removed; groups without a DV-marked offence produce no context — Phase 17.)*
 - [X] T008 Create stub `DomesticViolenceFodaPreprocessor` `@Component` in `src/main/java/uk/gov/hmcts/cp/services/rules/cel/DomesticViolenceFodaPreprocessor.java` with `public static final String QUALIFIER = "dv-marker-foda-missing"`, `type()` returning it, and `preprocess(...)` returning `Map.of()` (so YAML loads and tests fail on assertions, not exceptions)
 - [X] T009 [P] Create `src/main/resources/rules/DR-DV-018.yaml` exactly as `data-model.md` §5 (priority `19000`, type `dv-marker-foda-missing`, `caseMarkerCodes: [DV]`, `suppressingShortCodes: [FODA]`, 24 `excludedFinalShortCodes`, one condition `AC1`, `severity: WARNING`, `validationLevel: DEFENDANT`, `affectedDefendantSet: "defendantId"`, `affectedOffenceSet: "allOffenceIds"`)
 - [X] T010 [P] Create `src/main/resources/db/migration/V1.020__insert_dr_dv_018.sql`: `INSERT INTO validation_rule (id, enabled, severity, updated_at, updated_by) VALUES ('DR-DV-018', true, 'WARNING', now(), 'system');` (gaps V1.016–V1.019 are expected; other branches)
@@ -124,7 +124,7 @@ see red, revert).
 **Independent Test**: each scenario below is a single request with zero `DR-DV-018` warnings.
 
 - [X] T019 [US2] Mutation-check plan: for each T020 test, note the preprocessor branch it guards (final check / excluded check / FODA check / marker check) so it can be proven red by temporarily breaking that branch
-- [X] T020 [P] [US2] Add to `DomesticViolenceFodaPreprocessorTest`: `@Nested` AC3 — (a) `FO` F + second offence `RI` I only → `finalOffenceCount=1, offenceCount=2`; (b) `FO` F + second offence with no lines → same. AC4 — `WDRN` F + `DISM` F → `substantiveFinalOffenceCount=0`. AC5 — `FO` F + `FODA` A on same offence → `fodaCount=1`; FODA on a *different* offence of the same defendant/case → `fodaCount=1`; lower-case `foda` counts. AC6 — no `caseMarkers` → `dvMarkerCount=0`; `caseMarkers: ["VW"]` → 0; `caseMarkers: [" dv "]` → 1; marker present only on another defendant's offence on the same case → 1
+- [X] T020 [P] [US2] Add to `DomesticViolenceFodaPreprocessorTest`: `@Nested` AC3 — (a) `FO` F + second offence `RI` I only → `finalOffenceCount=1, offenceCount=2`; (b) `FO` F + second offence with no lines → same. AC4 — `WDRN` F + `DISM` F → `substantiveFinalOffenceCount=0`. AC5 — `FO` F + `FODA` A on same offence → `fodaCount=1`; FODA on a *different* offence of the same defendant/case → `fodaCount=1`; lower-case `foda` counts. AC6 — no `caseMarkers` → `dvMarkerCount=0`; `caseMarkers: ["VW"]` → 0; `caseMarkers: [" dv "]` → 1; marker present only on another defendant's offence on the same case → 1 *(Superseded 2026-12-11: `dvMarkerCount` removed; groups without a DV-marked offence produce no context — Phase 17.)*
 - [X] T021 [P] [US2] Add `@ParameterizedTest @ValueSource` over all 24 (25 since T068) excluded codes (and their lower-case forms) in `DomesticViolenceFodaPreprocessorTest`: single offence with that code F → `substantiveFinalOffenceCount=0`, `finalOffenceCount=1`
 - [X] T022 [P] [US2] Add to `DomesticViolenceFodaRuleIT` `@Nested` classes AC3 (interim and unresulted variants), AC4 (`WDRN`+`DISM`), AC5 (FODA on second offence), AC6 (no markers; `["VW"]` other marker) — each asserts no `DR-DV-018` in `$.warnings` and `$.errors`
 - [X] T023 [US2] Run `gradle test --tests "*DomesticViolenceFoda*"`; for each new test temporarily invert its guarded branch in `DomesticViolenceFodaPreprocessor` (T019), see red, revert — record "mutation verified" in the PR description
@@ -141,7 +141,7 @@ see red, revert).
 
 - [X] T024 [US3] Define the AC7 fixture once (reuse in T026/T027/T037/T040): cases `32DN1111111` (DV) and `32DN2222222` (DV); `def-1a` (case 1) and `def-1b` (case 2) share `masterDefendantId=master-1` (same person, two cases); `def-2` on case 1. Results: `def-1a` `FO` F → warn; `def-1b` `FO` F + `FODA` → no warn; `def-2` `RI` I → no warn
 - [X] T025 [US3] Second AC7 fixture: same person on case 1 (DV, `FO` F) and case 3 `32DN3333333` (no marker, `FO` F) → warn for case 1 only
-- [X] T026 [P] [US3] Add `@Nested` AC7 to `DomesticViolenceFodaPreprocessorTest`: T024 fixture yields 3 contexts keyed by `defendantId|caseUrn` with the expected counts (proves no `masterDefendantId` folding); T025 yields `dvMarkerCount` 1 and 0; one defendant with 3 qualifying offences on one case → exactly one context. Also: blank `caseUrn` offence skipped; result line for unknown `offenceId` ignored; result line whose `defendantId` differs from its offence's `defendantId` is still counted against the offence's owner (attribution by `offenceId` only, research.md R6); empty/null `offences` → empty map
+- [X] T026 [P] [US3] Add `@Nested` AC7 to `DomesticViolenceFodaPreprocessorTest`: T024 fixture yields 3 contexts keyed by `defendantId|caseUrn` with the expected counts (proves no `masterDefendantId` folding); T025 yields `dvMarkerCount` 1 and 0; one defendant with 3 qualifying offences on one case → exactly one context. Also: blank `caseUrn` offence skipped; result line for unknown `offenceId` ignored; result line whose `defendantId` differs from its offence's `defendantId` is still counted against the offence's owner (attribution by `offenceId` only, research.md R6); empty/null `offences` → empty map *(Superseded 2026-12-11: `dvMarkerCount` removed; groups without a DV-marked offence produce no context — Phase 17.)*
 - [X] T027 [P] [US3] Add `@Nested` AC7 to `DomesticViolenceFodaRuleIT`: T024 → exactly one DR-DV-018 warning with `affectedDefendants[0].defendantId=def-1a`; T025 → exactly one warning, for the case-1 defendant id
 - [X] T028 [US3] Run `gradle test --tests "*DomesticViolenceFoda*"`; mutation-verify T026 by temporarily keying groups by `masterDefendantId` (must go red), revert
 
@@ -207,7 +207,7 @@ Real `CelValidationRule("rules/DR-DV-018.yaml", new PreprocessorRegistry(List.of
 ### Literal `@ValueSource` precondition tests (DR-002, DR-003) — `DomesticViolenceFodaPreprocessorTest.java`, `DomesticViolenceFodaRuleYamlTest.java`
 
 - [X] T055 [US2] Replace the `@MethodSource` excluded-code test with `@ParameterizedTest @ValueSource(strings = {"WDRN", …, "RBBO"})` listing the 24 (25 since T068) Jira codes literally, plus a second `@ValueSource` with the lower-case forms → `finalOffenceCount=1, substantiveFinalOffenceCount=0`
-- [X] T056 [US2] `@ParameterizedTest @ValueSource(strings = {"DV", "dv", " Dv ", "DV "})` → `dvMarkerCount=1`; `@ValueSource(strings = {"VW", "DVX", "D V", "", "Domestic Violence"})` → `dvMarkerCount=0` (proves code-not-label matching)
+- [X] T056 [US2] `@ParameterizedTest @ValueSource(strings = {"DV", "dv", " Dv ", "DV "})` → `dvMarkerCount=1`; `@ValueSource(strings = {"VW", "DVX", "D V", "", "Domestic Violence"})` → `dvMarkerCount=0` (proves code-not-label matching) *(Superseded 2026-12-11: `dvMarkerCount` removed; groups without a DV-marked offence produce no context — Phase 17.)*
 - [X] T057 [US2] `@ParameterizedTest @ValueSource(strings = {"FODA", "foda", "Foda"})` FODA on the substantive offence → `fodaCount=1`; plus `@EnumSource(ResultLineDto.CategoryEnum.class)` FODA with each category → `fodaCount=1`
 - [X] T058 [P] [US2] `DomesticViolenceFodaRuleYamlTest`: assert `excludedFinalShortCodes` equals the 24 (25 since T067) Jira codes written literally (not via `DomesticViolenceFodaPreprocessorTest.EXCLUDED_CODES`); `@ValueSource` over the 24 codes → each contained in the YAML list
 - [X] T059 Mutation-verify T051–T058 (e.g. drop `&& fodaCount == 0` from YAML, drop one excluded code, remove `.trim()` in marker matching) — each produces red; revert
@@ -265,7 +265,7 @@ then YAML (T072 green).
   - Review 2026-12-01: 10 findings. Fixed: stale "24" in completed tasks annotated; CHANGELOG wording; spec claim that
     DR-CONV-006/DR-DISQ-002 exclude `DNULL` — later found to be TRUE (lower-case `dnull`; case-sensitive grep missed it) and restored 2026-12-02. Left for user decision: caseUrn trim/normalise
     in grouping; debug log for skipped offences; `DNULL` alignment in other rules (out of scope); V1.020 numbering vs
-    in-flight CRA-337/362/363/38 (unchanged from 2026-11-25); `27.02.CRA-383` pin naming. Not changing: `offenceCount > 0`
+    in-flight CRA-337/362/363/38 (unchanged from 2026-11-25); `27.02.CRA-383` pin naming. Not changing: `offenceCount > 0` *(Superseded 2026-12-11: `offenceCount > 0` dropped from the CEL condition — Phase 17.)*
     (defensive), double line stream (negligible), literal code lists (required by DR-002).
 
 ## Phase 11: Code-review follow-ups 2026-12-02 (user: "fix 1, 2, 3")
@@ -366,7 +366,113 @@ behaves this way, so each new test is proven meaningful by a temporary mutation 
     `--build` stack. JaCoCo: `DomesticViolenceFodaPreprocessor` 58/58 lines, 42/42 branches; `DomesticViolenceFodaContext`
     13/13, 4/4; `PreprocessorHelper` changed lines fully covered (remaining gaps pre-existing).
 
+## Phase 16: Refresh 2026-12-11 — Jira v4 / AC10 linked court application offences (US5, P2)
+
+**Goal**: AC10 — offences of a court application linked to a DV case (sent by callers with the case's URN and
+defendant id but no case markers) are ignored; an application heard on its own never warns. Decision R-AC10
+(research.md): evaluate only offences whose own `caseMarkers` carry a DV code; drop the case-wide marker
+lookup (R5). YAML/CEL unchanged.
+
+**Independent Test**: DV case offence `FO` (F) + application offence for the same `defendantId`/`caseUrn` with no
+`caseMarkers` and an interim result → exactly one DR-DV-018 warning; the application offence alone → none.
+
+### Tests first (red)
+
+- [X] T124 [P] [US5] `src/test/java/uk/gov/hmcts/cp/services/rules/cel/DomesticViolenceFodaPreprocessorTest.java`: new `@Nested @DisplayName("AC10 – linked court application offences are ignored")` — (a) DV offence `FO` + unmarked application offence `RI` (I) same def/case → counts `1,1,1,1,0`, `allOffenceIds=[off-1]`; (b) unmarked application offence with `FODA` → `fodaCount 0`; (c) unmarked application offence only (`FO`) → `dvMarkerCount 0`; (d) unmarked application offence with an excluded-only DV offence (`WDRN`) and substantive application `IMP` → `substantive 0`. Confirm red for (a), (b), (d) *(Superseded 2026-12-11: `dvMarkerCount` removed; groups without a DV-marked offence produce no context — Phase 17.)*
+- [X] T125 [P] [US5] `src/test/java/uk/gov/hmcts/cp/services/rules/cel/DomesticViolenceFodaRuleScenarioTest.java`: AC10 nested — sentenced DV case + adjourned application → one warning for `def-1`; application with FODA does not suppress; application alone → no issue. Confirm red
+- [X] T126 [P] [US5] `src/test/java/uk/gov/hmcts/cp/integration/DomesticViolenceFodaRuleIT.java`: AC10 nested (same three scenarios over MockMvc, assert `DV_WARNINGS` size / `defendantId`). Confirm red
+- [X] T127 [P] [US5] `src/apiTest/java/uk/gov/hmcts/cp/http/DomesticViolenceFodaApiHttpLiveTest.java`: `ac10_*` tests — adjourned application alongside sentenced DV case → 1 warning; application alone → none
+
+### Rewrite tests built on R5 (case-wide marker)
+
+- [X] T128 [US5] Replace R5 tests with AC10 semantics (an offence without the DV marker is not a DV case offence): `DomesticViolenceFodaPreprocessorTest.preprocess_markerOnlyOnCoDefendantOffence_should_mark_whole_case` and `preprocess_coDefendantMarkerWithDifferentlyFormattedUrn_should_mark_defendant_case` (keep URN-normalisation coverage with both offences marked); `DomesticViolenceFodaRuleIT.validate_coDefendantMarkerWithDifferentlyFormattedUrn_should_mark_whole_case`; `DomesticViolenceFodaApiHttpLiveTest.ac7_co_defendant_marker_with_differently_formatted_urn_should_warn`; any other test on a DV case whose offences lack the marker (found by the T129 run)
+
+### Implementation (green)
+
+- [X] T129 [US5] `src/main/java/uk/gov/hmcts/cp/services/rules/cel/DomesticViolenceFodaPreprocessor.java`: per group evaluate only offences whose own `caseMarkers` (trim, upper) contain a configured code; `dvMarkerCount` = 1 iff any; counts and `allOffenceIds` over evaluated offences (all offences when none, which cannot warn); remove `findMarkedCases`; update class javadoc (R-AC10) *(Superseded 2026-12-11: `dvMarkerCount` removed; groups without a DV-marked offence produce no context — Phase 17.)*
+- [X] T130 [US5] Run `gradle test --tests "*DomesticViolenceFoda*"` — T124–T126, T128 green
+
+### Callers (no commit)
+
+- [X] T131 [P] [US5] `cpp-ui-hearing` `src/app/results/core/helpers/__tests__/results-validation.spec.ts`: test "application offence carries no caseMarkers even when the linked case is DV-marked" (case with `caseMarkers:[{markerTypeCode:'DV'}]` + court application on the same case → case offence `['DV']`, application offence has no `caseMarkers` property); run the spec
+- [X] T132 [P] [US5] `cpp-context-hearing` `ValidationRequestMapper.mapCourtApplication` javadoc: state that the validator's DR-DV-018 (AC10) relies on application / court-order offences carrying no case markers
+
+### Manual + docs
+
+- [X] T133 [P] [US5] `specs/019-dv-marker-foda-warning/CRA-383.http`: AC10a (sentenced DV case + adjourned application → 1 warning) and AC10b (application alone → none); rewrite AC7d to the new semantics
+- [X] T134 [P] `CHANGELOG.md` DR-DV-018 entry: application offences (no DV marker on the offence) ignored — AC10; `README.md` unchanged (counts)
+
+### Quality gates
+
+- [X] T135 `gradle clean build` (Checkstyle, PMD, unit + IT) and `gradle api` green
+- [X] T136 Fresh audit AC1–AC10 (Jira v4 wording) × {unit, IT, API live, `.http`}; record below
+- [X] T137 Build loop: `code-reviewer`, `qa`, `spec-validator` agents → PASS / COMPLIANT
+
+**AC10 traceability**: unit (T124) · scenario (T125) · IT (T126) · API (T127) · `.http` (T133).
+
+    T130: all 413 `*DomesticViolenceFoda*` tests green; T124–T127 seen red first (assertion failures: application
+    offence counted — offenceCount 2 / fodaCount 1; AC10 warning missing in scenario, IT and API).
+    T131: cpp-ui-hearing results-validation.spec.ts 69/69 green (pinning test, behaviour already correct), Prettier clean.
+    T135: `gradle clean build` 2138 tests / 0 failed (Checkstyle + PMD clean); `gradle api` 225 / 0 failed.
+    T136 audit (Jira v4): AC1–AC9 unchanged and still covered at unit, IT, API live and `.http` (T077/T116 matrices);
+    "in that hearing" needs no change (request carries only the hearing's offences); AC10 covered at all four levels
+    (preprocessor ×5, scenario ×3, IT ×3, API ×2, `.http` AC10a/AC10b); AC7d rewritten to per-offence markers.
+    T137 build loop: code-reviewer PASS (1 MEDIUM, 3 LOW), qa PASS (F1, G1–G3), spec-validator DRIFT (3 LOW wording).
+    Fixed: AC7d IT/API/`.http` rebuilt so they fail without URN normalisation (mutation-checked: 2 warnings instead
+    of 1); `caseMarkers: []` pinned (unit, IT, API, `.http` AC10a); AC10 requests moved to a US5 section; YAML
+    description/comment and `DomesticViolenceFodaContext` javadoc aligned with AC10. Not changed: G2 (scenario-level
+    co-defendant marker test, optional) and the advisory caller-contract note (documented in plan Risk).
+    Final: `gradle clean build` 2139 / 0 failed; `gradle api` 225 / 0 failed.
+
+## Phase 17: `/code-review:review` follow-ups 2026-12-11 (user: "please fix")
+
+- [X] T138 `DomesticViolenceFodaPreprocessor`: `offences: null` treated as empty (test `preprocess_nullOffences_should_return_empty_map`, red first: NPE)
+- [X] T139 Groups built from DV-marked offences only — no context for a group without one, so non-DV hearings cost no counting work; unit tests now assert absence (`isEmpty()` / `containsOnlyKeys`); null `caseMarkerCodes` → no context
+- [X] T140 `DR-DV-018.yaml`: drop always-true `offenceCount > 0`; drop `dvMarkerCount` from the context, `toCelContext()` and the CEL condition (context existence is the DV precondition); YAML count-shape and context tests updated *(`dvMarkerCount` part superseded by Phase 18 — restored for FR-013 / Principle I; `offenceCount > 0` removal stands.)*
+- [X] T141 `DomesticViolenceFodaRuleIT` AC1: positional `$.warnings[0]` assertions → `DV_WARNINGS` filter
+- [X] T142 `PreprocessorHelper.upperOrNull` / `upperSet` and case-URN normalisation use `strip()` (agrees with `isBlank()` on Unicode whitespace); tests with U+2003, red first
+- [X] T143 Defendant id stripped for the group key and context (`preprocess_paddedDefendantId_should_join_same_group`, red first)
+- [X] T144 One padded-short-code regression test per preprocessor using the shared helpers (13 classes); mutation-checked — all fail without the trim; `EndorsableOffence` test stubs the endorsable flag (lenient) and verifies the lookup is never reached
+- [X] T145 `spec.md` SC-003 reworded: the shared short-code normalisation is a deliberate, documented cross-rule change
+- [X] T146 `CHANGELOG.md` DR-DV-018 entry rewrapped (170-char line)
+- Not changed (decided / follow-up): dependency pin, Flyway `V1.020` merge order, `CustodialPreprocessor` / `AgeRestrictedImprisonmentPreprocessor` / `RestrainingOrderMultiplePersonsPreprocessor` still compare short codes untrimmed (pre-existing; separate ticket)
+
+## Phase 18: Restore `dvMarkerCount` — FR-013, Constitution Principle I (2026-12-11, third pass)
+
+**Goal**: `DR-DV-018.yaml` states all four Jira warning-condition clauses, including clause 1 (DV marker), so a
+BA can read the whole condition in YAML. Behaviour unchanged.
+
+### Tests first (red)
+
+- [X] T147 [P] [US1] `src/test/java/uk/gov/hmcts/cp/services/rules/cel/DomesticViolenceFodaContextTest.java`: constructor takes `dvMarkerCount` (1L) again; `toCelContext()` asserts exactly five variables incl. `"dvMarkerCount", 1L` (`..._exactly_five_variables`)
+- [X] T148 [P] [US2] `src/test/java/uk/gov/hmcts/cp/services/rules/cel/DomesticViolenceFodaRuleYamlTest.java`: count shapes take `dvMarkerCount` again; restore "AC6 no DV marker" (0, 1, 1, 1, 0 → false) proving the CEL guard; assert the condition expression contains `dvMarkerCount > 0`
+- [X] T149 [P] [US1] `src/test/java/uk/gov/hmcts/cp/services/rules/cel/DomesticViolenceFodaPreprocessorTest.java`: `assertCounts` checks `dvMarkerCount` again (1 for every built context); marker-form tests assert `dvMarkerCount` 1
+
+### Implementation (green)
+
+- [X] T150 [US1] `src/main/java/uk/gov/hmcts/cp/services/rules/cel/DomesticViolenceFodaContext.java`: restore `long dvMarkerCount` (after `caseUrn`) and its `toCelContext()` entry; javadoc: always 1 for built contexts, kept for FR-013
+- [X] T151 [US1] `src/main/java/uk/gov/hmcts/cp/services/rules/cel/DomesticViolenceFodaPreprocessor.java`: pass `1L`; javadoc lists `dvMarkerCount`
+- [X] T152 [US1] `src/main/resources/rules/DR-DV-018.yaml`: condition starts `dvMarkerCount > 0`; replace the comment-only DV note with one explaining the value is always 1 for built contexts (clause 1 kept for readability)
+
+### Gates
+
+- [X] T153 `gradle clean build` and `gradle api` green; JaCoCo 100% on `DomesticViolenceFodaPreprocessor` / `DomesticViolenceFodaContext`
+- [X] T154 Build loop: `code-reviewer`, `spec-validator` (all four Jira clauses in YAML) → PASS / COMPLIANT
+
+## Phase 19: `/code-review` follow-ups 2026-12-11 (user: "fix 5, 6, and 9")
+
+- [X] T155 `DomesticViolenceFodaPreprocessor`: the context / warning carries the defendant id exactly as the caller sent it (grouping and name lookup still tolerate padding); tests `preprocess_paddedDefendantIdOnFirstOffence_should_emit_caller_id_and_name`, `preprocess_defendantIdPaddedInOffencesAndDefendants_should_resolve_name` (red first)
+- [X] T156 Group key parts escape the `|` separator, so "A|B"+"C" and "A"+"B|C" stay separate pairs (`preprocess_separatorInIds_should_not_merge_different_pairs`, red first)
+- [X] T157 Single pass over each offence's result lines (final / substantive / FODA together); behaviour unchanged, all DR-DV-018 tests green
+- [X] T158 `gradle clean build` 2196 / 0 failed, `gradle api` 227 / 0 failed; JaCoCo 100% (preprocessor 60/60 lines, 38/38 branches)
+- Not changed (decided): Flyway `V1.020`, dependency pin, shared short-code stripping (SC-003), AC10 inference, `I`+`F` behaviour, `dvMarkerCount` (FR-013)
+
 ## Dependencies & Execution Order
+
+- **Phase 18** → T147–T149 parallel (red) → T150 → T151 → T152 → T153 → T154.
+  T154 result: spec-validator COMPLIANT (all four Jira clauses in YAML; YAML description now says "in the hearing"); code-reviewer PASS — fixed: padded id on the first offence pins the output id and name (mutation-checked), name lookup falls back to the raw id, FR-013 test asserts the full four-clause expression, "trimmed" → "stripped" in javadoc/CHANGELOG. Final: build 2195 / 0 failed, api 227 / 0 failed, JaCoCo 100% on preprocessor and context.
+
+- **Phase 16** → T124–T127 parallel (red) → T128 → T129 → T130 → T131–T134 parallel → T135 → T136 → T137.
 
 - **Phase 14** → T107–T112 parallel (T108 after T107, same file) → T113 → T114 → T115 → T116.
 

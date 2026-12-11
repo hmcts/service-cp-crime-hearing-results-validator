@@ -323,15 +323,62 @@ class DomesticViolenceFodaApiHttpLiveTest {
         assertThat(defendantIds(issuesByRuleId(json, WARNINGS, RULE_ID))).containsExactly(DEF_1);
     }
 
-    /** AC7: co-defendant's DV marker marks the whole case even when the URN is formatted differently. */
+    /** AC7: differently formatted URNs of one case merge (AC3 holds def-1 back); without normalisation def-1 warns. */
     @Test
-    void ac7_co_defendant_marker_with_differently_formatted_urn_should_warn() throws Exception {
+    void ac7_differently_formatted_urns_of_one_case_should_merge_into_one_group() throws Exception {
         final JsonNode json = postValidate(body("h-api-dv-ac7d",
                 List.of(DEF_1_JSON, defendant(DEF_2, null)),
-                List.of(offence(OFF_1, DEF_1, " 32dn1111111 ", 1, NO_MARKERS), offence(OFF_2, DEF_2, CASE_1, 2, DV)),
-                List.of(line(OFF_1, DEF_1, SUBSTANTIVE, FINAL), line(OFF_2, DEF_2, INTERIM_CODE, INTERIM))));
+                List.of(offence(OFF_1, DEF_1, " 32dn1111111 ", 1, DV), offence("off-3", DEF_1, CASE_1, 2, DV),
+                        offence(OFF_2, DEF_2, CASE_1, 3, DV)),
+                List.of(line(OFF_1, DEF_1, SUBSTANTIVE, FINAL), line("off-3", DEF_1, INTERIM_CODE, INTERIM),
+                        line(OFF_2, DEF_2, SUBSTANTIVE, FINAL))));
 
+        assertThat(defendantIds(issuesByRuleId(json, WARNINGS, RULE_ID))).containsExactly(DEF_2);
+    }
+
+    /** AC4 per defendant: def-1's only result is excluded (WDRN), so only def-2 on the same DV case warns. */
+    @Test
+    void ac7_co_defendant_with_only_excluded_result_should_warn_only_for_other_defendant() throws Exception {
+        final JsonNode json = postValidate(body("h-api-dv-ac7h",
+                List.of(DEF_1_JSON, defendant(DEF_2, null)),
+                List.of(offence(OFF_1, DEF_1, CASE_1, 1, DV), offence(OFF_2, DEF_2, CASE_1, 2, DV)),
+                List.of(line(OFF_1, DEF_1, WITHDRAWN, FINAL), line(OFF_2, DEF_2, SUBSTANTIVE, FINAL))));
+
+        assertThat(defendantIds(issuesByRuleId(json, WARNINGS, RULE_ID))).containsExactly(DEF_2);
+    }
+
+    /** AC10: an adjourned linked application (no case markers on its offence) does not hold back the warning. */
+    @Test
+    void ac10_sentenced_dv_case_with_adjourned_application_should_warn() throws Exception {
+        final JsonNode json = postValidate(body("h-api-dv-ac10a", List.of(DEF_1_JSON),
+                List.of(offence(OFF_1, DEF_1, CASE_1, 1, DV), offence("app-1", DEF_1, CASE_1, 2, "[]")),
+                List.of(line(OFF_1, DEF_1, SUBSTANTIVE, FINAL), line("app-1", DEF_1, INTERIM_CODE, INTERIM))));
+
+        assertThat(json.get(IS_VALID).asBoolean()).isTrue();
         assertThat(defendantIds(issuesByRuleId(json, WARNINGS, RULE_ID))).containsExactly(DEF_1);
+    }
+
+    /** AC10: two defendants on one DV case, each with a linked application; neither holds back or suppresses. */
+    @Test
+    void ac10_two_defendants_each_with_application_should_warn_for_both() throws Exception {
+        final JsonNode json = postValidate(body("h-api-dv-ac10c",
+                List.of(DEF_1_JSON, defendant(DEF_2, null)),
+                List.of(offence(OFF_1, DEF_1, CASE_1, 1, DV), offence(OFF_2, DEF_2, CASE_1, 2, DV),
+                        offence("app-1", DEF_1, CASE_1, 3, "[]"), offence("app-2", DEF_2, CASE_1, 4, NO_MARKERS)),
+                List.of(line(OFF_1, DEF_1, SUBSTANTIVE, FINAL), line("app-1", DEF_1, INTERIM_CODE, INTERIM),
+                        line(OFF_2, DEF_2, "IMP", FINAL), line("app-2", DEF_2, FODA, ANCILLARY))));
+
+        assertThat(defendantIds(issuesByRuleId(json, WARNINGS, RULE_ID))).containsExactlyInAnyOrder(DEF_1, DEF_2);
+    }
+
+    /** AC10: a linked application heard on its own (case not in the hearing) never warns. */
+    @Test
+    void ac10_application_heard_on_its_own_should_not_warn() throws Exception {
+        final JsonNode json = postValidate(body("h-api-dv-ac10b", List.of(DEF_1_JSON),
+                List.of(offence("app-1", DEF_1, CASE_1, 1, NO_MARKERS)),
+                List.of(line("app-1", DEF_1, SUBSTANTIVE, FINAL))));
+
+        assertThat(issuesByRuleId(json, WARNINGS, RULE_ID)).isEmpty();
     }
 
     /** AC8: the warning does not block sharing and is cleared once FODA is added. */

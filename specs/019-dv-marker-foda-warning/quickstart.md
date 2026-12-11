@@ -38,3 +38,5 @@ docker compose down
 | AC7 | 2 defendants × 2 cases, mixed | one per qualifying pair |
 | AC8 | AC1 → `isValid:true`; resend with FODA → cleared | as stated |
 | AC9 | AC1 with `isConvicted:false` (+ CROWN, bail `B` for DR-URG-008) | DR-DV-018 + DR-CONV-006 (+ DR-URG-008), each separate |
+| AC10 | AC1 + application offence (same `caseUrn`/`defendantId`, no `caseMarkers`) adjourned cat I | 1 DEFENDANT warning |
+| AC10 | application offence only (no `caseMarkers`), sentenced | none |
