@@ -30,6 +30,8 @@ import org.springframework.web.client.RestTemplate;
  *   <li>AC2b — CURE (curfew with electronic monitoring) tag end date strictly after the order end date → ERROR</li>
  *   <li>AC2c — CURA (further curfew) end date strictly after the order end date → ERROR</li>
  *   <li>AC2d — AAR (alcohol abstinence) until date strictly after the order end date → ERROR</li>
+ *   <li>DUR-CUR, DUR-CURE, DUR-AAR — requirement end date does not match its calculated
+ *       duration → ERROR carrying the calculated date</li>
  * </ul>
  */
 class CommunityOrderEndDateApiHttpLiveTest {
@@ -63,6 +65,17 @@ class CommunityOrderEndDateApiHttpLiveTest {
             "The end date for the Curfew Requirement does not match the period of the "
                     + "requirement. The current recorded period would mean the end date "
                     + "should be 30/09/2026.";
+    private static final String MSG_DUR_CURE_INLINE =
+            "The end date for the Curfew Requirement does not match the period of the "
+                    + "requirement. The current recorded period would mean the end date "
+                    + "should be 30/10/2026.";
+    private static final String MSG_DUR_AAR_SUMMARY =
+            "The end date for the Alcohol Abstinence Monitoring Requirement does not match "
+                    + "the period of the requirement";
+    private static final String MSG_DUR_AAR_INLINE =
+            "The end date for the Alcohol Abstinence Monitoring Requirement does not match "
+                    + "the period of the requirement. The current recorded period would mean the "
+                    + "end date should be 31/03/2026.";
 
     private final String baseUrl = System.getProperty("app.baseUrl", "http://localhost:8082");
     private final RestTemplate http = new RestTemplate();
@@ -462,6 +475,102 @@ class CommunityOrderEndDateApiHttpLiveTest {
         assertThat(json.get(ERRORS).get(ERROR_MESSAGES)).hasSize(1);
         assertThat(json.get(ERRORS).get(ERROR_MESSAGES).get(0).asText())
                 .isEqualToIgnoringWhitespace(MSG_DUR_CUR_SUMMARY + ".");
+    }
+
+    /**
+     * DUR-CURE — CURE's recorded end date of tagging does not match its calculated duration
+     * (start date of tagging + monitoring period - 1 day). DR-COEW-005 must produce a single ERROR
+     * carrying the correctly calculated end date.
+     */
+    @Test
+    void dur_cure_end_date_of_tagging_not_matching_calculated_duration_should_produce_error()
+            throws Exception {
+        // Start of tagging 2026-09-01 + 60 - 1 day = 2026-10-30; entered 2026-11-01 (wrong)
+        final String body = """
+                {
+                  "hearingId": "coew-h13",
+                  "hearingDay": "2026-01-01",
+                  "courtType": "MAGISTRATES",
+                  "resultLines": [
+                    {"resultLineId": "rl1", "shortCode": "COS", "category": "F",
+                     "label": "Community order", "defendantId": "d1", "offenceId": "off1",
+                     "prompts": [{"promptRef": "endDate", "promptValue": "2026-11-01"}]},
+                    {"resultLineId": "rl2", "shortCode": "CURE", "category": "I",
+                     "label": "Curfew with electronic monitoring", "defendantId": "d1",
+                     "offenceId": "off1",
+                     "prompts": [
+                       {"promptRef": "startDateOfTagging", "promptValue": "2026-09-01"},
+                       {"promptRef": "curfewAndElectronicMonitoringPeriod", "promptValue": "60"},
+                       {"promptRef": "endDateOfTagging", "promptValue": "2026-11-01"}
+                     ]}
+                  ],
+                  "defendants": [{"defendantId": "d1", "firstName": "Omar", "lastName": "Patel"}],
+                  "offences": [
+                    {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                     "offenceTitle": "Theft", "orderIndex": 1, "isConvicted": true}
+                  ]
+                }
+                """;
+
+        final JsonNode json = postValidate(body);
+
+        assertDurError(json, MSG_DUR_CURE_INLINE, MSG_DUR_CUR_SUMMARY);
+    }
+
+    /**
+     * DUR-AAR — AAR's recorded until date does not match its calculated duration (hearing day +
+     * number of abstinence days - 1 day). DR-COEW-005 must produce a single ERROR carrying the
+     * correctly calculated end date.
+     */
+    @Test
+    void dur_aar_until_date_not_matching_calculated_duration_should_produce_error()
+            throws Exception {
+        // Hearing day 2026-01-01 + 90 - 1 day = 2026-03-31; entered 2026-04-01 (wrong)
+        final String body = """
+                {
+                  "hearingId": "coew-h14",
+                  "hearingDay": "2026-01-01",
+                  "courtType": "MAGISTRATES",
+                  "resultLines": [
+                    {"resultLineId": "rl1", "shortCode": "COEW", "category": "F",
+                     "label": "Community order", "defendantId": "d1", "offenceId": "off1",
+                     "prompts": [{"promptRef": "endDate", "promptValue": "2026-04-01"}]},
+                    {"resultLineId": "rl2", "shortCode": "AAR", "category": "I",
+                     "label": "Alcohol abstinence and monitoring", "defendantId": "d1",
+                     "offenceId": "off1",
+                     "prompts": [
+                       {"promptRef": "numberOfDaysToAbstainFromConsumingAnyAlcohol", "promptValue": "90"},
+                       {"promptRef": "until", "promptValue": "2026-04-01"}
+                     ]}
+                  ],
+                  "defendants": [{"defendantId": "d1", "firstName": "Rosa", "lastName": "Diaz"}],
+                  "offences": [
+                    {"offenceId": "off1", "defendantId": "d1", "offenceCode": "TH68001",
+                     "offenceTitle": "Theft", "orderIndex": 1, "isConvicted": true}
+                  ]
+                }
+                """;
+
+        final JsonNode json = postValidate(body);
+
+        assertDurError(json, MSG_DUR_AAR_INLINE, MSG_DUR_AAR_SUMMARY);
+    }
+
+    private void assertDurError(final JsonNode json, final String inlineMessage,
+                                final String summaryMessage) {
+        assertThat(json.get(IS_VALID).asBoolean()).isFalse();
+        assertThat(json.get(WARNINGS)).isEmpty();
+        assertThat(json.get(ERRORS).get(VALIDATION_ISSUES)).hasSize(1);
+        assertThat(json.get(ERRORS).get(VALIDATION_ISSUES).get(0).get(RULE_ID_FIELD).asText())
+                .isEqualTo(RULE_ID);
+        assertThat(json.get(ERRORS).get(VALIDATION_ISSUES).get(0).get(SEVERITY_FIELD).asText())
+                .isEqualTo(SEVERITY_ERROR);
+        assertThat(json.get(ERRORS).get(VALIDATION_ISSUES).get(0)
+                .get(AFFECTED_OFFENCES).get(0).get(ISSUE_MESSAGE).asText())
+                .isEqualToIgnoringWhitespace(inlineMessage);
+        assertThat(json.get(ERRORS).get(ERROR_MESSAGES)).hasSize(1);
+        assertThat(json.get(ERRORS).get(ERROR_MESSAGES).get(0).asText())
+                .isEqualToIgnoringWhitespace(summaryMessage + ".");
     }
 
     private List<String> rulesEvaluated(final JsonNode json) {
