@@ -21,7 +21,7 @@ import uk.gov.hmcts.cp.filters.tracing.TracingFilter;
 
 /**
  * Unit tests for {@link ReferencedataOffenceClient} against a local {@link WireMockServer} — the
- * client builds its own {@code RestTemplate} internally, so exercising real HTTP round trips
+ * client builds its own {@code RestClient} internally, so exercising real HTTP round trips
  * (including a deterministic timeout via a fixed WireMock delay) is more faithful than mocking
  * the transport. Caching behaviour (the {@code @Cacheable} annotation) requires a Spring AOP
  * proxy and is instead verified in {@code SexualOffenceNotificationRuleIT}, which runs inside a
@@ -180,6 +180,19 @@ class ReferencedataOffenceClientTest {
                     .willReturn(aResponse().withStatus(200)
                             .withHeader("Content-Type", "application/vnd.referencedataoffences.offences-list+json")
                             .withBody("{not valid json")));
+
+            Optional<String> result = client().lookupMisCode(OFFENCE_CODE);
+
+            assertThat(result).isEmpty();
+        }
+
+        @Test
+        void lookupMisCode_whenUnexpectedContentType_shouldReturnEmpty() {
+            wireMock.stubFor(get(urlPathEqualTo(PATH))
+                    .withQueryParam(QUERY_PARAM, equalTo(OFFENCE_CODE))
+                    .willReturn(aResponse().withStatus(200)
+                            .withHeader("Content-Type", "text/html")
+                            .withBody("<html><body>Service unavailable</body></html>")));
 
             Optional<String> result = client().lookupMisCode(OFFENCE_CODE);
 
