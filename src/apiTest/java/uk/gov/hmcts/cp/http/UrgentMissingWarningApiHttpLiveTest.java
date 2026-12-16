@@ -26,6 +26,8 @@ import org.springframework.web.client.RestTemplate;
  *   <li>AC1 — all conditional-bail offences are bail-ended (DS) with no URGENT result →
  *       a defendant-level WARNING is emitted with the prescribed message</li>
  *   <li>Bypass — an URGENT result present on a conditional-bail offence suppresses the warning</li>
+ *   <li>Bypass — bail ended on only some of a defendant's conditional-bail offences (another is
+ *       unresulted) produces no warning</li>
  * </ul>
  */
 class UrgentMissingWarningApiHttpLiveTest {
@@ -114,6 +116,40 @@ class UrgentMissingWarningApiHttpLiveTest {
         assertThat(json.get(IS_VALID).asBoolean()).isTrue();
         assertThat(json.get(ERRORS).get(VALIDATION_ISSUES)).isEmpty();
         assertThat(json.get(WARNINGS)).isEmpty();
+    }
+
+    /**
+     * Covers the partial bail-ending bypass: bail ended on one conditional-bail offence while
+     * another conditional-bail offence for the same defendant is unresulted must not produce a
+     * warning, because the defendant's conditional bail has not ended on every offence.
+     */
+    @Test
+    void one_cb_offence_bail_ended_one_cb_offence_unresulted_should_produce_no_warning() throws Exception {
+        final String body = """
+                {
+                  "hearingId": "h-urg-3",
+                  "hearingDay": "2026-05-06",
+                  "courtType": "CROWN",
+                  "resultLines": [
+                    {"resultLineId": "rl1", "shortCode": "DS", "label": "Defer Sentence",
+                     "defendantId": "d1", "offenceId": "off-1"}
+                  ],
+                  "defendants": [{"defendantId": "d1", "firstName": "Alex", "lastName": "Jones"}],
+                  "offences": [
+                    {"offenceId": "off-1", "defendantId": "d1", "offenceCode": "TH68001", "offenceTitle": "Robbery",
+                     "orderIndex": 1, "bailStatus": "B"},
+                    {"offenceId": "off-2", "defendantId": "d1", "offenceCode": "TH68002", "offenceTitle": "Burglary",
+                     "orderIndex": 2, "bailStatus": "B"}
+                  ]
+                }
+                """;
+
+        final JsonNode json = postValidate(body);
+
+        assertThat(json.get(IS_VALID).asBoolean()).isTrue();
+        assertThat(json.get(ERRORS).get(VALIDATION_ISSUES)).isEmpty();
+        assertThat(json.get(WARNINGS)).isEmpty();
+        assertThat(rulesEvaluated(json)).contains(RULE_ID);
     }
 
     private List<String> rulesEvaluated(final JsonNode json) {

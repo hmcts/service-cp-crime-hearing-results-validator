@@ -3,6 +3,7 @@ package uk.gov.hmcts.cp.integration;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -427,6 +428,31 @@ class NonImprisonableOffenceRuleIT extends IntegrationTestBase {
                     .andExpect(jsonPath("$.errors.validationIssues", empty()))
                     .andExpect(jsonPath(DR_SENT_011_WARNINGS, hasSize(1)))
                     .andExpect(jsonPath("$.warnings[0].affectedOffences[0].offenceId", is("off-b")));
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Fail-open – reference-data lookup fails → treated as imprisonable
+    // -----------------------------------------------------------------------
+
+    @Nested
+    @DisplayName("Fail-open – reference-data lookup returns 500 → no warning")
+    class FailOpen {
+
+        @Test
+        void custodialResult_lookupFails_should_notEmitWarning_andRuleStillEvaluated() throws Exception {
+            stubReferencedataOffenceFailure("fail-open-500");
+
+            mockMvc.perform(post(VALIDATE_URL)
+                            .header("CJSCPPUID", "test-user")
+                            .header("CPP-ACTION", "validation-service.validate")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(buildRequest("fail-open-500", "IMP")))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(true)))
+                    .andExpect(jsonPath("$.errors.validationIssues", empty()))
+                    .andExpect(jsonPath(DR_SENT_011_WARNINGS, empty()))
+                    .andExpect(jsonPath("$.rulesEvaluated", hasItem("DR-SENT-011")));
         }
     }
 }
