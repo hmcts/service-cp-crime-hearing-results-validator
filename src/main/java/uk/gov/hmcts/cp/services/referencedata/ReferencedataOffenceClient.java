@@ -9,12 +9,11 @@ import org.owasp.encoder.Encode;
 import org.slf4j.MDC;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.RequestEntity;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
-import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 import uk.gov.hmcts.cp.filters.tracing.TracingFilter;
 
@@ -54,7 +53,7 @@ public class ReferencedataOffenceClient {
     private static final String CUSTODIAL_INDICATOR_N = "N";
 
     private final ReferencedataOffenceProperties properties;
-    private final RestTemplate restTemplate;
+    private final RestClient restClient;
 
     /**
      * Builds the client with a dedicated, tight timeout configuration — this call can fire once
@@ -68,7 +67,7 @@ public class ReferencedataOffenceClient {
         final SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofMillis(properties.connectTimeoutMs()));
         factory.setReadTimeout(Duration.ofMillis(properties.readTimeoutMs()));
-        this.restTemplate = new RestTemplate(factory);
+        this.restClient = RestClient.builder().requestFactory(factory).build();
     }
 
     /**
@@ -158,15 +157,7 @@ public class ReferencedataOffenceClient {
         try {
             final URI uri = UriComponentsBuilder.fromUriString(properties.offenceUrlTemplate())
                     .build(Map.of("offenceCode", offenceCode));
-            final RequestEntity.HeadersBuilder<?> requestBuilder = RequestEntity.get(uri)
-                    .header(HttpHeaders.ACCEPT, properties.acceptHeader());
-            final String userId = MDC.get(TracingFilter.USER_ID);
-            if (userId != null && !userId.isBlank()) {
-                requestBuilder.header(CJSCPPUID_HEADER, userId);
-            }
-            final RequestEntity<Void> request = requestBuilder.build();
-            final ResponseEntity<ReferencedataOffencesListResponse> response =
-                    restTemplate.exchange(request, ReferencedataOffencesListResponse.class);
+            final ResponseEntity<ReferencedataOffencesListResponse> response = getOffences(uri);
             final ReferencedataOffenceResponse offence = firstOffenceOf(response.getBody());
             if (offence != null) {
                 indicator = resolveIndicator(offence);
@@ -247,15 +238,7 @@ public class ReferencedataOffenceClient {
         try {
             final URI uri = UriComponentsBuilder.fromUriString(properties.offenceUrlTemplate())
                     .build(Map.of("offenceCode", offenceCode));
-            final RequestEntity.HeadersBuilder<?> requestBuilder = RequestEntity.get(uri)
-                    .header(HttpHeaders.ACCEPT, properties.acceptHeader());
-            final String userId = MDC.get(TracingFilter.USER_ID);
-            if (userId != null && !userId.isBlank()) {
-                requestBuilder.header(CJSCPPUID_HEADER, userId);
-            }
-            final RequestEntity<Void> request = requestBuilder.build();
-            final ResponseEntity<ReferencedataOffencesListResponse> response =
-                    restTemplate.exchange(request, ReferencedataOffencesListResponse.class);
+            final ResponseEntity<ReferencedataOffencesListResponse> response = getOffences(uri);
             final ReferencedataOffenceResponse offence = firstOffenceOf(response.getBody());
             if (offence != null && offence.endorsableFlag() != null) {
                 flag = Optional.of(offence.endorsableFlag());
@@ -295,21 +278,33 @@ public class ReferencedataOffenceClient {
         try {
             final URI uri = UriComponentsBuilder.fromUriString(properties.offenceUrlTemplate())
                     .build(Map.of("offenceCode", offenceCode));
-            final RequestEntity.HeadersBuilder<?> requestBuilder = RequestEntity.get(uri)
-                    .header(HttpHeaders.ACCEPT, properties.acceptHeader());
-            final String userId = MDC.get(TracingFilter.USER_ID);
-            if (userId != null && !userId.isBlank()) {
-                requestBuilder.header(CJSCPPUID_HEADER, userId);
-            }
-            final RequestEntity<Void> request = requestBuilder.build();
-            final ResponseEntity<ReferencedataOffencesListResponse> response =
-                    restTemplate.exchange(request, ReferencedataOffencesListResponse.class);
+            final ResponseEntity<ReferencedataOffencesListResponse> response = getOffences(uri);
             offence = firstOffenceOf(response.getBody());
         } catch (RestClientException | IllegalArgumentException e) {
             log.warn("Reference-data offence lookup failed for offenceCode={} ({}): {}",
                     Encode.forJava(offenceCode), e.getClass().getSimpleName(), e.getMessage());
         }
         return offence;
+    }
+
+    /**
+     * Sends the offence search-list request for {@code uri} with the vendor {@code Accept} header
+     * and, when MDC holds one, the caller's {@code CJSCPPUID}. A 4xx or 5xx answer, an I/O failure
+     * or timeout, an unreadable body and a content type with no converter all surface as
+     * {@link RestClientException}, which each caller absorbs (fail-open).
+     */
+    private ResponseEntity<ReferencedataOffencesListResponse> getOffences(final URI uri) {
+        final String userId = MDC.get(TracingFilter.USER_ID);
+        return restClient.get()
+                .uri(uri)
+                .header(HttpHeaders.ACCEPT, properties.acceptHeader())
+                .headers(headers -> {
+                    if (userId != null && !userId.isBlank()) {
+                        headers.set(CJSCPPUID_HEADER, userId);
+                    }
+                })
+                .retrieve()
+                .toEntity(ReferencedataOffencesListResponse.class);
     }
 
     /**

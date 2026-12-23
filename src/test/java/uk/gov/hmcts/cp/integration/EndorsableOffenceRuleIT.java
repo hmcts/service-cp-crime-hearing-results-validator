@@ -1,6 +1,7 @@
 package uk.gov.hmcts.cp.integration;
 
 import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -282,6 +283,27 @@ class EndorsableOffenceRuleIT extends IntegrationTestBase {
                     .andExpect(jsonPath("$.isValid", is(true)))
                     .andExpect(jsonPath(DR_ENDORSEMENT_012_WARNINGS, hasSize(1)))
                     .andExpect(jsonPath("$.warnings[?(@.ruleId=='DR-SENT-001')]", hasSize(1)));
+        }
+    }
+
+    @Nested
+    @DisplayName("Fail-open — reference-data lookup returns 500 → treated as non-endorsable, no warning")
+    class FailOpen {
+
+        @Test
+        void givenReferenceDataLookupFails_should_returnNoWarning_andRuleStillEvaluated()
+                throws Exception {
+            stubReferencedataOffenceFailure("END012-FAIL-OPEN");
+
+            mockMvc.perform(post(VALIDATE_URL)
+                            .header("CJSCPPUID", "test-user")
+                            .header("CPP-ACTION", "validation-service.validate")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(buildRequest("END012-FAIL-OPEN", "IMP")))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isValid", is(true)))
+                    .andExpect(jsonPath(DR_ENDORSEMENT_012_WARNINGS, empty()))
+                    .andExpect(jsonPath("$.rulesEvaluated", hasItem("DR-END-012")));
         }
     }
 }

@@ -9,7 +9,6 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.client.RestTemplate;
 
 /**
  * Live HTTP checks for actuator endpoints against a running service instance.
@@ -17,7 +16,7 @@ import org.springframework.web.client.RestTemplate;
 class  ActuatorHttpLiveTest {
 
     private final String baseUrl = System.getProperty("app.baseUrl", "http://localhost:8082");
-    private final RestTemplate http = new RestTemplate();
+    private final LiveHttpClient http = new LiveHttpClient();
 
     /**
      * Verifies the health endpoint reports the service as UP on a running environment.
