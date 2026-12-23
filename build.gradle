@@ -23,6 +23,9 @@ if (gradle.startParameter.taskNames.any { it.contains('cyclonedxBom') }) {
 group = 'uk.gov.hmcts.cp'
 version = System.getProperty('ARTEFACT_VERSION') ?: '0.0.999'
 
+// Remove once Spring Boot manages Tomcat 11.0.29 or later (CVE-2026-118028).
+ext['tomcat.version'] = '11.0.29'
+
 // Override the Spring Boot 4.1.2 managed Jackson versions to pick up the fix for CVE-2026-110879
 // (jackson-databind CRITICAL). Remove once Spring Boot manages >= these.
 ext['jackson-bom.version'] = '3.1.8'
