@@ -23,6 +23,9 @@ if (gradle.startParameter.taskNames.any { it.contains('cyclonedxBom') }) {
 group = 'uk.gov.hmcts.cp'
 version = System.getProperty('ARTEFACT_VERSION') ?: '0.0.999'
 
+// Remove once Spring Boot manages Tomcat 11.0.29 or later (CVE-2026-118028).
+ext['tomcat.version'] = '11.0.29'
+
 // Override the Spring Boot 4.1.2 managed Jackson versions to pick up the fix for CVE-2026-110879
 // (jackson-databind CRITICAL). Remove once Spring Boot manages >= these.
 ext['jackson-bom.version'] = '3.1.8'
@@ -106,6 +109,15 @@ dependencies {
 
   // Should come in with the api
   implementation libs.swagger.core
+
+  // Jackson 2 is imported directly (RuleDefinitionLoader, AzureAppConfigFetcher), so it is declared
+  // here rather than relied on through swagger-core, which moved to Jackson 3 in 3.0.0. Versions
+  // come from the jackson-2-bom pinned above.
+  implementation libs.jackson.databind
+  implementation libs.jackson.dataformat.yaml
+  // cp-audit-filter-springboot's ArtemisAuditAutoConfiguration needs Jackson 2's JavaTimeModule at
+  // runtime but does not declare it; it too used to arrive through swagger-core 2.x.
+  runtimeOnly libs.jackson.datatype.jsr310
 
   testImplementation(platform(libs.junit.bom))
   testRuntimeOnly libs.junit.jupiter.engine
