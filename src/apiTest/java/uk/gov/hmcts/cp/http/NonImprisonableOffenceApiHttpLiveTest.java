@@ -15,7 +15,6 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.client.RestTemplate;
 
 /**
  * Live HTTP coverage for DR-SENT-011 (custodial sentence recorded against a non-imprisonable
@@ -54,7 +53,7 @@ class NonImprisonableOffenceApiHttpLiveTest {
                     + "Check the sentence is correct before continuing.";
 
     private final String baseUrl = System.getProperty("app.baseUrl", "http://localhost:8082");
-    private final RestTemplate http = new RestTemplate();
+    private final LiveHttpClient http = new LiveHttpClient();
     private final ObjectMapper mapper = new ObjectMapper();
 
     @BeforeEach
