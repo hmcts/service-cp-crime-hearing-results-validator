@@ -65,6 +65,11 @@ public record PreprocessingDefinition(
         // PreReleaseBailConditionPreprocessor: pre-release bail condition child short codes
         List<String> preReleaseBailConditionShortCodes,
 
+        // PreReleaseBailCustodyPreprocessor: remand bail change detection
+        List<String> conditionalBailResultCodes,
+        List<String> crownCourtBailCodes,
+        List<String> triggerBailConditionCodes,
+
         // Electronic-monitoring-specific fields (used by ElectronicMonitoringPreprocessor)
         List<String> continuingEmPromptRefs,
         List<String> endingEmShortCodes,

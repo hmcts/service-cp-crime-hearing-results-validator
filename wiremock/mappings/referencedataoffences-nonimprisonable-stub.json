@@ -190,6 +190,21 @@
           ]
         }
       }
+    },
+    {
+      "name": "Fail-open: reference data returns 500 → treated as imprisonable, no warning",
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/referencedataoffences-query-api/query/api/rest/referencedataoffences/offences",
+        "queryParameters": {
+          "cjsoffencecode": {
+            "equalTo": "live-nonimprisonable-fail-open"
+          }
+        }
+      },
+      "response": {
+        "status": 500
+      }
     }
   ]
 }

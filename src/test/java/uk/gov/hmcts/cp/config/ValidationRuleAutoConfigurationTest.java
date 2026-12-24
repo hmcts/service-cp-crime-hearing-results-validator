@@ -30,6 +30,7 @@ import uk.gov.hmcts.cp.services.rules.cel.NoConvictionPreprocessor;
 import uk.gov.hmcts.cp.services.rules.cel.NonEndorsableOffencePreprocessor;
 import uk.gov.hmcts.cp.services.rules.cel.NonImprisonableOffencePreprocessor;
 import uk.gov.hmcts.cp.services.rules.cel.PreReleaseBailConditionPreprocessor;
+import uk.gov.hmcts.cp.services.rules.cel.PreReleaseBailCustodyPreprocessor;
 import uk.gov.hmcts.cp.services.rules.cel.PreprocessorRegistry;
 import uk.gov.hmcts.cp.services.rules.cel.RestrainingOrderMultiplePersonsPreprocessor;
 import uk.gov.hmcts.cp.services.rules.cel.SexualOffenceNotificationPreprocessor;
@@ -57,9 +58,10 @@ class ValidationRuleAutoConfigurationTest {
             "DR-DISQ-013",
             "DR-END-014",
             "DR-BAIL-015",
+            "DR-BAIL-016",
             "DR-EMON-017"
     );
-    private static final int RULE_COUNT = 17;
+    private static final int RULE_COUNT = 18;
 
     private final ValidationRuleAutoConfiguration config = new ValidationRuleAutoConfiguration();
 
@@ -82,6 +84,7 @@ class ValidationRuleAutoConfigurationTest {
             new EndorsableOffencePreprocessor(mock(ReferencedataOffenceClient.class)),
             new DrugDrivingCourseReductionPreprocessor(),
             new PreReleaseBailConditionPreprocessor(),
+            new PreReleaseBailCustodyPreprocessor(),
             new ElectronicMonitoringPreprocessor()));
 
     private final ValidationIssueRecorder issueRecorder =
@@ -161,6 +164,7 @@ class ValidationRuleAutoConfigurationTest {
                         tuple("DR-DISQ-013",   14_000),
                         tuple("DR-END-014",    15_000),
                         tuple("DR-BAIL-015",   16_000),
+                        tuple("DR-BAIL-016",   17_000),
                         tuple("DR-EMON-017",   18_000));
 
         assertThat(rules)

@@ -35,9 +35,10 @@ class ValidationRulesControllerIntegrationTest extends IntegrationTestBase {
             "DR-DISQ-013",
             "DR-END-014",
             "DR-BAIL-015",
+            "DR-BAIL-016",
             "DR-EMON-017"
     );
-    private static final int RULE_COUNT = 17;
+    private static final int RULE_COUNT = 18;
 
     /**
      * Verifies listing rules returns the configured rule summary and identifiers.
