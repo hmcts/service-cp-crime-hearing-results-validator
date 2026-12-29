@@ -50,20 +50,28 @@ public final class PreprocessorHelper {
     private PreprocessorHelper() {
     }
 
-    /** Upper-cases a short-code list into an immutable set; null-safe (null becomes empty). */
+    /**
+     * Strips and upper-cases a short-code list into an immutable set; null-safe (null becomes empty),
+     * and null or blank entries are dropped.
+     */
     public static Set<String> upperSet(final List<String> values) {
         final List<String> source = values == null ? List.of() : values;
         return source.stream()
-            .map(s -> s.toUpperCase(Locale.ROOT))
+            .map(PreprocessorHelper::upperOrNull)
+            .filter(Objects::nonNull)
             .collect(Collectors.toUnmodifiableSet());
     }
 
-    /** Upper-cases a single value, or returns {@code null} if the input is {@code null}. */
+    /**
+     * Strips and upper-cases a single value, matching {@link #upperSet} on the config side; returns
+     * {@code null} when the input is {@code null} or blank. {@code strip()} (not {@code trim()}) so it
+     * agrees with {@code isBlank()} on Unicode whitespace.
+     */
     public static String upperOrNull(final String value) {
-        return value == null ? null : value.toUpperCase(Locale.ROOT);
+        return value == null || value.isBlank() ? null : value.strip().toUpperCase(Locale.ROOT);
     }
 
-    /** True if the line's short code (case-insensitive) is in the given upper-cased set. */
+    /** True if the line's short code (stripped, case-insensitive) is in the given upper-cased set. */
     public static boolean hasUpperCode(final ResultLineDto line, final Set<String> upperCodes) {
         final String upper = upperOrNull(line.getShortCode());
         return upper != null && upperCodes.contains(upper);

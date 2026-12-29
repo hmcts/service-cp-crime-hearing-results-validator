@@ -10,6 +10,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import uk.gov.hmcts.cp.openapi.model.DefendantDto;
 import uk.gov.hmcts.cp.openapi.model.DraftValidationRequest;
 import uk.gov.hmcts.cp.openapi.model.Prompt;
@@ -101,6 +103,30 @@ class YouthRehabilitationPreprocessorTest {
             Map<String, YouthRehabilitationContext> result = preprocessor.preprocess(req, yroConfig);
 
             assertThat(result.get("d1").curViolationCount()).isZero();
+        }
+
+        // Shared PreprocessorHelper trims result-line short codes (CRA-383)
+        @ParameterizedTest(name = "[{0}]")
+        @ValueSource(strings = {" %s", "%s ", " %s ", "\t%s"})
+        @DisplayName("Padded YROEW / YRC2 short codes match like unpadded and produce curViolationCount 1")
+        void preprocess_paddedOrderAndCurfewCodes_should_match_like_unpadded(String padding) {
+            DraftValidationRequest req = request(
+                    LocalDate.of(2026, 1, 1),
+                    List.of(
+                            orderLine("rl-order", padding.formatted("YROEW"), "d1", "off1", "2026-10-30"),
+                            requirementLine("rl-yrc2", padding.formatted("yrc2"), "d1", "off1", "endDate",
+                                    "2026-11-30")
+                    ),
+                    List.of(defendant("d1", "John", "Smith")));
+
+            Map<String, YouthRehabilitationContext> result = preprocessor.preprocess(req, yroConfig);
+
+            YouthRehabilitationContext ctx = result.get("d1");
+            assertThat(ctx).isNotNull();
+            assertThat(ctx.curViolationCount()).isEqualTo(1L);
+            assertThat(ctx.curViolationOffenceIds()).containsExactly("off1");
+            assertThat(ctx.cureViolationCount()).isZero();
+            assertThat(ctx.curaViolationCount()).isZero();
         }
     }
 

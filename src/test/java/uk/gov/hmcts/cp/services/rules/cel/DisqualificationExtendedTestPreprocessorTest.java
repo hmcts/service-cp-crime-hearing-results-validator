@@ -418,6 +418,23 @@ class DisqualificationExtendedTestPreprocessorTest {
             assertThat(ctx.excludedFinalCount()).isEqualTo(1L);
         }
 
+        // Shared PreprocessorHelper trims result-line short codes (CRA-383)
+        @ParameterizedTest
+        @ValueSource(strings = {" WDRN", "WDRN ", " wdrn "})
+        void preprocess_paddedExcludedCode_should_suppress_like_unpadded(final String padded) {
+            DraftValidationRequest request = buildRequest(
+                    List.of(resultLine("rl1", padded, "d1", "off1")
+                            .category(ResultLineDto.CategoryEnum.F)),
+                    List.of(offenceWithCode("off1", 1, "Dangerous driving", "RT88026")));
+
+            DisqualificationContext ctx = preprocess(request).get("off1");
+
+            assertThat(ctx.qualifyingCount())
+                    .as("padded excluded code '%s' should suppress", padded)
+                    .isEqualTo(0L);
+            assertThat(ctx.excludedFinalCount()).isEqualTo(1L);
+        }
+
         @Test
         void non_excluded_final_code_imp_should_still_qualify() {
             DraftValidationRequest request = buildRequest(

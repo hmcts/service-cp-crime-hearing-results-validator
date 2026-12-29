@@ -172,6 +172,24 @@ class NoConvictionPreprocessorTest {
             assertThat(ctx.excludedFinalCount()).isEqualTo(1L);
         }
 
+        // Shared PreprocessorHelper trims result-line short codes (CRA-383)
+        @ParameterizedTest
+        @ValueSource(strings = {" wdrn", "wdrn ", " WDRN ", "\twdrn"})
+        void preprocess_paddedExcludedCode_should_suppress_like_unpadded(final String padded) {
+            DraftValidationRequest request = buildRequest(
+                    List.of(resultLine("rl1", padded, "d1", "off1")
+                            .category(ResultLineDto.CategoryEnum.F)),
+                    List.of(offence("off1", 1, "Theft").isConvicted(false)));
+
+            NoConvictionContext ctx = preprocess(request).get("off1");
+
+            assertThat(ctx.unconvictedSentenceCount())
+                    .as("padded excluded code '%s' should suppress", padded)
+                    .isEqualTo(0L);
+            assertThat(ctx.excludedFinalCount()).isEqualTo(1L);
+            assertThat(ctx.warningOffenceIds()).isEmpty();
+        }
+
         /**
          * A null shortCode is not a member of {@code excludedFinalShortCodes}, so it must count as
          * non-excluded and can trigger the warning — pins the behaviour that {@code

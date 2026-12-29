@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import uk.gov.hmcts.cp.openapi.model.DraftValidationRequest;
 import uk.gov.hmcts.cp.openapi.model.OffenceDto;
 
@@ -124,6 +125,20 @@ class CtlMissingPreprocessorTest {
             CtlOffenceContext ctx = preprocess(request).get("off1");
 
             assertThat(ctx.ctlWarningCount()).isEqualTo(1L);
+        }
+
+        // Shared PreprocessorHelper trims result-line short codes (CRA-383)
+        @ParameterizedTest(name = "padded trigger code ''{0}'' should produce warning")
+        @ValueSource(strings = {" RI", "RI ", " ri "})
+        void preprocess_paddedTriggerCode_should_match_like_unpadded(final String padded) {
+            DraftValidationRequest request = buildRequest(
+                    List.of(resultLine("rl1", padded, "d1", "off1")),
+                    List.of(offenceWithCtlFlags("off1", 1, "Theft", false, false)));
+
+            CtlOffenceContext ctx = preprocess(request).get("off1");
+
+            assertThat(ctx.ctlWarningCount()).isEqualTo(1L);
+            assertThat(ctx.warningOffenceIds()).containsExactly("off1");
         }
 
         @Test

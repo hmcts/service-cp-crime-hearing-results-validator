@@ -1,0 +1,3671 @@
+@baseUrl = http://localhost:4550
+@validateUrl = {{baseUrl}}/api/validation/validate
+@userId = test-user
+
+# DR-DV-018 — Domestic Violence case marker without FODA warning (CRA-383)
+# DEFENDANT-level WARNING per defendant per case when ALL are true:
+#   1. the case carries case marker code DV (OffenceDto.caseMarkers, matched trimmed and
+#      case-insensitively on the code, never the display label)
+#   2. every offence for the defendant on that case in this hearing has a category F result
+#   3. at least one of those F results is NOT excluded:
+#      WDRN WDRNOFF DISM DINE DINI DISCH DISC CTROF IREMFILE ERR ERRF DHD ONI DCS
+#      DCCFSA DCCFSTA CQUASH IQUASH RESTRAO STAYP RBBH SOCOR PDW RBBO DNULL
+#   4. FODA (Finding of Domestic Abuse) is not entered on any of those offences
+#      (FODA on a co-defendant's offence, or on another case, does not suppress)
+#   Only offences that themselves carry the DV marker count (AC10): linked court application
+#   offences, sent with the case's URN and defendant id but no caseMarkers, are ignored.
+# Message: This case has a Domestic Violence case marker. Before sharing, check whether
+#          'Finding of Domestic Abuse (FODA)' should be added to the results.
+# Fixtures use FO (fine) and isConvicted=true so no other rule fires (except AC9/AC9b, deliberately;
+# AC2-all/AC4-all may co-trigger other rules for some excluded codes — only DR-DV-018 is asserted).
+# Requires api-cp-crime-hearing-results-validator with OffenceDto.caseMarkers (27.02.CRA-383+).
+# Every request has a `> {% client.test %}` handler asserting its expected outcome.
+# Run against a freshly built stack: `docker compose up -d --build --wait app db wiremock`
+# (without --build an older local image may be reused and AC4-all / AC7d will fail).
+
+# ─────────────────────────────────────────────────────────────────────────────
+# US1 — Warning when a DV case is finally resulted without FODA (AC1, AC2, AC8)
+# ─────────────────────────────────────────────────────────────────────────────
+
+### AC1 — DV case, single offence FO (final, substantive), no FODA → 1 DR-DV-018 DEFENDANT warning for def-1, isValid=true
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac1",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC1: 1 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 1, "expected 1 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[\"def-1\"]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+        client.assert(response.body.isValid === true, "isValid");
+        client.assert(response.body.warnings.length === 1, "only DR-DV-018 fires");
+        client.assert(dv[0].severity === "WARNING", "severity");
+        client.assert(dv[0].validationLevel === "DEFENDANT", "level");
+        client.assert(dv[0].affectedDefendants[0].message === "This case has a Domestic Violence case marker. Before sharing, check whether 'Finding of Domestic Abuse (FODA)' should be added to the results.", "wording");
+    });
+%}
+
+
+### AC2 — DV case, WDRN (excluded) + FO (substantive), no FODA → 1 DR-DV-018 warning
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac2",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-WDRN",
+      "shortCode": "WDRN",
+      "category": "F",
+      "label": "WDRN",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-2"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC2: 1 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 1, "expected 1 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[\"def-1\"]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC2-all — all 25 excluded codes (one per offence off-1..off-25, DNULL added in Jira v2) + FO on off-26, no FODA → 1 DR-DV-018 warning for def-1
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac2-all",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-3",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 3,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-4",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 4,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-5",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 5,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-6",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 6,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-7",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 7,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-8",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 8,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-9",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 9,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-10",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 10,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-11",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 11,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-12",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 12,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-13",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 13,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-14",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 14,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-15",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 15,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-16",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 16,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-17",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 17,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-18",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 18,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-19",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 19,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-20",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 20,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-21",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 21,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-22",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 22,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-23",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 23,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-24",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 24,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-25",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 25,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-26",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 26,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-WDRN",
+      "shortCode": "WDRN",
+      "category": "F",
+      "label": "WDRN",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-WDRNOFF",
+      "shortCode": "WDRNOFF",
+      "category": "F",
+      "label": "WDRNOFF",
+      "defendantId": "def-1",
+      "offenceId": "off-2"
+    },
+    {
+      "resultLineId": "rl-off-3-DISM",
+      "shortCode": "DISM",
+      "category": "F",
+      "label": "DISM",
+      "defendantId": "def-1",
+      "offenceId": "off-3"
+    },
+    {
+      "resultLineId": "rl-off-4-DINE",
+      "shortCode": "DINE",
+      "category": "F",
+      "label": "DINE",
+      "defendantId": "def-1",
+      "offenceId": "off-4"
+    },
+    {
+      "resultLineId": "rl-off-5-DINI",
+      "shortCode": "DINI",
+      "category": "F",
+      "label": "DINI",
+      "defendantId": "def-1",
+      "offenceId": "off-5"
+    },
+    {
+      "resultLineId": "rl-off-6-DISCH",
+      "shortCode": "DISCH",
+      "category": "F",
+      "label": "DISCH",
+      "defendantId": "def-1",
+      "offenceId": "off-6"
+    },
+    {
+      "resultLineId": "rl-off-7-DISC",
+      "shortCode": "DISC",
+      "category": "F",
+      "label": "DISC",
+      "defendantId": "def-1",
+      "offenceId": "off-7"
+    },
+    {
+      "resultLineId": "rl-off-8-CTROF",
+      "shortCode": "CTROF",
+      "category": "F",
+      "label": "CTROF",
+      "defendantId": "def-1",
+      "offenceId": "off-8"
+    },
+    {
+      "resultLineId": "rl-off-9-IREMFILE",
+      "shortCode": "IREMFILE",
+      "category": "F",
+      "label": "IREMFILE",
+      "defendantId": "def-1",
+      "offenceId": "off-9"
+    },
+    {
+      "resultLineId": "rl-off-10-ERR",
+      "shortCode": "ERR",
+      "category": "F",
+      "label": "ERR",
+      "defendantId": "def-1",
+      "offenceId": "off-10"
+    },
+    {
+      "resultLineId": "rl-off-11-ERRF",
+      "shortCode": "ERRF",
+      "category": "F",
+      "label": "ERRF",
+      "defendantId": "def-1",
+      "offenceId": "off-11"
+    },
+    {
+      "resultLineId": "rl-off-12-DHD",
+      "shortCode": "DHD",
+      "category": "F",
+      "label": "DHD",
+      "defendantId": "def-1",
+      "offenceId": "off-12"
+    },
+    {
+      "resultLineId": "rl-off-13-ONI",
+      "shortCode": "ONI",
+      "category": "F",
+      "label": "ONI",
+      "defendantId": "def-1",
+      "offenceId": "off-13"
+    },
+    {
+      "resultLineId": "rl-off-14-DCS",
+      "shortCode": "DCS",
+      "category": "F",
+      "label": "DCS",
+      "defendantId": "def-1",
+      "offenceId": "off-14"
+    },
+    {
+      "resultLineId": "rl-off-15-DCCFSA",
+      "shortCode": "DCCFSA",
+      "category": "F",
+      "label": "DCCFSA",
+      "defendantId": "def-1",
+      "offenceId": "off-15"
+    },
+    {
+      "resultLineId": "rl-off-16-DCCFSTA",
+      "shortCode": "DCCFSTA",
+      "category": "F",
+      "label": "DCCFSTA",
+      "defendantId": "def-1",
+      "offenceId": "off-16"
+    },
+    {
+      "resultLineId": "rl-off-17-CQUASH",
+      "shortCode": "CQUASH",
+      "category": "F",
+      "label": "CQUASH",
+      "defendantId": "def-1",
+      "offenceId": "off-17"
+    },
+    {
+      "resultLineId": "rl-off-18-IQUASH",
+      "shortCode": "IQUASH",
+      "category": "F",
+      "label": "IQUASH",
+      "defendantId": "def-1",
+      "offenceId": "off-18"
+    },
+    {
+      "resultLineId": "rl-off-19-RESTRAO",
+      "shortCode": "RESTRAO",
+      "category": "F",
+      "label": "RESTRAO",
+      "defendantId": "def-1",
+      "offenceId": "off-19"
+    },
+    {
+      "resultLineId": "rl-off-20-STAYP",
+      "shortCode": "STAYP",
+      "category": "F",
+      "label": "STAYP",
+      "defendantId": "def-1",
+      "offenceId": "off-20"
+    },
+    {
+      "resultLineId": "rl-off-21-RBBH",
+      "shortCode": "RBBH",
+      "category": "F",
+      "label": "RBBH",
+      "defendantId": "def-1",
+      "offenceId": "off-21"
+    },
+    {
+      "resultLineId": "rl-off-22-SOCOR",
+      "shortCode": "SOCOR",
+      "category": "F",
+      "label": "SOCOR",
+      "defendantId": "def-1",
+      "offenceId": "off-22"
+    },
+    {
+      "resultLineId": "rl-off-23-PDW",
+      "shortCode": "PDW",
+      "category": "F",
+      "label": "PDW",
+      "defendantId": "def-1",
+      "offenceId": "off-23"
+    },
+    {
+      "resultLineId": "rl-off-24-RBBO",
+      "shortCode": "RBBO",
+      "category": "F",
+      "label": "RBBO",
+      "defendantId": "def-1",
+      "offenceId": "off-24"
+    },
+    {
+      "resultLineId": "rl-off-25-DNULL",
+      "shortCode": "DNULL",
+      "category": "F",
+      "label": "DNULL",
+      "defendantId": "def-1",
+      "offenceId": "off-25"
+    },
+    {
+      "resultLineId": "rl-off-26-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-26"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC2-all: 1 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 1, "expected 1 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[\"def-1\"]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC8a — same as AC1 → warning only, isValid=true, errors empty (does not block sharing)
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac8",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC8a: 1 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 1, "expected 1 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[\"def-1\"]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+        client.assert(response.body.isValid === true, "isValid (does not block sharing)");
+        client.assert(response.body.errors.validationIssues.length === 0, "no errors");
+    });
+%}
+
+
+### AC8b — AC1 amended by adding FODA, re-validated → DR-DV-018 warning removed
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac8",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-1-FODA",
+      "shortCode": "FODA",
+      "category": "A",
+      "label": "FODA",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC8b: 0 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 0, "expected 0 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# US2 — Suppression (AC3–AC6)
+# ─────────────────────────────────────────────────────────────────────────────
+
+### AC3a — second offence has interim result RI (category I) only → no DR-DV-018
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac3a",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-RI",
+      "shortCode": "RI",
+      "category": "I",
+      "label": "RI",
+      "defendantId": "def-1",
+      "offenceId": "off-2"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC3a: 0 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 0, "expected 0 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC3b — second offence has no result → no DR-DV-018
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac3b",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC3b: 0 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 0, "expected 0 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC3c — only result line on the offence has no category (null) → not final → no DR-DV-018
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac3c",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": null,
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC3c: 0 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 0, "expected 0 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC3d — interim RI AND final FO on the same offence → offence is final → 1 DR-DV-018 warning for def-1
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac3d",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-RI",
+      "shortCode": "RI",
+      "category": "I",
+      "label": "RI",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC3d: 1 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 1, "expected 1 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[\"def-1\"]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC3e — whatever results on the other offences: off-1 IMP, off-2 WDRN (final), off-3 RI interim only → no DR-DV-018
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac3e",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-3",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 3,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-IMP",
+      "shortCode": "IMP",
+      "category": "F",
+      "label": "IMP",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-WDRN",
+      "shortCode": "WDRN",
+      "category": "F",
+      "label": "WDRN",
+      "defendantId": "def-1",
+      "offenceId": "off-2"
+    },
+    {
+      "resultLineId": "rl-off-3-RI",
+      "shortCode": "RI",
+      "category": "I",
+      "label": "RI",
+      "defendantId": "def-1",
+      "offenceId": "off-3"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC3e: 0 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 0, "expected 0 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC3f — second offence has only a non-FODA ancillary result COSTS (category A) → not final → no DR-DV-018
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac3f",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-COSTS",
+      "shortCode": "COSTS",
+      "category": "A",
+      "label": "COSTS",
+      "defendantId": "def-1",
+      "offenceId": "off-2"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC3f: 0 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 0, "expected 0 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC4 — every final result excluded (WDRN, DISM) → no DR-DV-018
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac4",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-WDRN",
+      "shortCode": "WDRN",
+      "category": "F",
+      "label": "WDRN",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-DISM",
+      "shortCode": "DISM",
+      "category": "F",
+      "label": "DISM",
+      "defendantId": "def-1",
+      "offenceId": "off-2"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC4: 0 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 0, "expected 0 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC4-all — all 25 excluded codes, one per offence (off-1..off-25, DNULL added in Jira v2), nothing substantive → no DR-DV-018
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac4-all",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-3",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 3,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-4",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 4,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-5",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 5,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-6",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 6,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-7",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 7,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-8",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 8,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-9",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 9,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-10",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 10,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-11",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 11,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-12",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 12,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-13",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 13,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-14",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 14,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-15",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 15,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-16",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 16,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-17",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 17,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-18",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 18,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-19",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 19,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-20",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 20,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-21",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 21,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-22",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 22,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-23",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 23,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-24",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 24,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-25",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 25,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-WDRN",
+      "shortCode": "WDRN",
+      "category": "F",
+      "label": "WDRN",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-WDRNOFF",
+      "shortCode": "WDRNOFF",
+      "category": "F",
+      "label": "WDRNOFF",
+      "defendantId": "def-1",
+      "offenceId": "off-2"
+    },
+    {
+      "resultLineId": "rl-off-3-DISM",
+      "shortCode": "DISM",
+      "category": "F",
+      "label": "DISM",
+      "defendantId": "def-1",
+      "offenceId": "off-3"
+    },
+    {
+      "resultLineId": "rl-off-4-DINE",
+      "shortCode": "DINE",
+      "category": "F",
+      "label": "DINE",
+      "defendantId": "def-1",
+      "offenceId": "off-4"
+    },
+    {
+      "resultLineId": "rl-off-5-DINI",
+      "shortCode": "DINI",
+      "category": "F",
+      "label": "DINI",
+      "defendantId": "def-1",
+      "offenceId": "off-5"
+    },
+    {
+      "resultLineId": "rl-off-6-DISCH",
+      "shortCode": "DISCH",
+      "category": "F",
+      "label": "DISCH",
+      "defendantId": "def-1",
+      "offenceId": "off-6"
+    },
+    {
+      "resultLineId": "rl-off-7-DISC",
+      "shortCode": "DISC",
+      "category": "F",
+      "label": "DISC",
+      "defendantId": "def-1",
+      "offenceId": "off-7"
+    },
+    {
+      "resultLineId": "rl-off-8-CTROF",
+      "shortCode": "CTROF",
+      "category": "F",
+      "label": "CTROF",
+      "defendantId": "def-1",
+      "offenceId": "off-8"
+    },
+    {
+      "resultLineId": "rl-off-9-IREMFILE",
+      "shortCode": "IREMFILE",
+      "category": "F",
+      "label": "IREMFILE",
+      "defendantId": "def-1",
+      "offenceId": "off-9"
+    },
+    {
+      "resultLineId": "rl-off-10-ERR",
+      "shortCode": "ERR",
+      "category": "F",
+      "label": "ERR",
+      "defendantId": "def-1",
+      "offenceId": "off-10"
+    },
+    {
+      "resultLineId": "rl-off-11-ERRF",
+      "shortCode": "ERRF",
+      "category": "F",
+      "label": "ERRF",
+      "defendantId": "def-1",
+      "offenceId": "off-11"
+    },
+    {
+      "resultLineId": "rl-off-12-DHD",
+      "shortCode": "DHD",
+      "category": "F",
+      "label": "DHD",
+      "defendantId": "def-1",
+      "offenceId": "off-12"
+    },
+    {
+      "resultLineId": "rl-off-13-ONI",
+      "shortCode": "ONI",
+      "category": "F",
+      "label": "ONI",
+      "defendantId": "def-1",
+      "offenceId": "off-13"
+    },
+    {
+      "resultLineId": "rl-off-14-DCS",
+      "shortCode": "DCS",
+      "category": "F",
+      "label": "DCS",
+      "defendantId": "def-1",
+      "offenceId": "off-14"
+    },
+    {
+      "resultLineId": "rl-off-15-DCCFSA",
+      "shortCode": "DCCFSA",
+      "category": "F",
+      "label": "DCCFSA",
+      "defendantId": "def-1",
+      "offenceId": "off-15"
+    },
+    {
+      "resultLineId": "rl-off-16-DCCFSTA",
+      "shortCode": "DCCFSTA",
+      "category": "F",
+      "label": "DCCFSTA",
+      "defendantId": "def-1",
+      "offenceId": "off-16"
+    },
+    {
+      "resultLineId": "rl-off-17-CQUASH",
+      "shortCode": "CQUASH",
+      "category": "F",
+      "label": "CQUASH",
+      "defendantId": "def-1",
+      "offenceId": "off-17"
+    },
+    {
+      "resultLineId": "rl-off-18-IQUASH",
+      "shortCode": "IQUASH",
+      "category": "F",
+      "label": "IQUASH",
+      "defendantId": "def-1",
+      "offenceId": "off-18"
+    },
+    {
+      "resultLineId": "rl-off-19-RESTRAO",
+      "shortCode": "RESTRAO",
+      "category": "F",
+      "label": "RESTRAO",
+      "defendantId": "def-1",
+      "offenceId": "off-19"
+    },
+    {
+      "resultLineId": "rl-off-20-STAYP",
+      "shortCode": "STAYP",
+      "category": "F",
+      "label": "STAYP",
+      "defendantId": "def-1",
+      "offenceId": "off-20"
+    },
+    {
+      "resultLineId": "rl-off-21-RBBH",
+      "shortCode": "RBBH",
+      "category": "F",
+      "label": "RBBH",
+      "defendantId": "def-1",
+      "offenceId": "off-21"
+    },
+    {
+      "resultLineId": "rl-off-22-SOCOR",
+      "shortCode": "SOCOR",
+      "category": "F",
+      "label": "SOCOR",
+      "defendantId": "def-1",
+      "offenceId": "off-22"
+    },
+    {
+      "resultLineId": "rl-off-23-PDW",
+      "shortCode": "PDW",
+      "category": "F",
+      "label": "PDW",
+      "defendantId": "def-1",
+      "offenceId": "off-23"
+    },
+    {
+      "resultLineId": "rl-off-24-RBBO",
+      "shortCode": "RBBO",
+      "category": "F",
+      "label": "RBBO",
+      "defendantId": "def-1",
+      "offenceId": "off-24"
+    },
+    {
+      "resultLineId": "rl-off-25-DNULL",
+      "shortCode": "DNULL",
+      "category": "F",
+      "label": "DNULL",
+      "defendantId": "def-1",
+      "offenceId": "off-25"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC4-all: 0 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 0, "expected 0 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC4b — WDRN plus a final line with a blank shortCode " " (not substantive) → no DR-DV-018
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac4b",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-WDRN",
+      "shortCode": "WDRN",
+      "category": "F",
+      "label": "WDRN",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-1-blank",
+      "shortCode": " ",
+      "category": "F",
+      "label": " ",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC4b: 0 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 0, "expected 0 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC5 — FODA entered on one offence → no DR-DV-018
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac5",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-2"
+    },
+    {
+      "resultLineId": "rl-off-2-FODA",
+      "shortCode": "FODA",
+      "category": "A",
+      "label": "FODA",
+      "defendantId": "def-1",
+      "offenceId": "off-2"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC5: 0 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 0, "expected 0 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC5b — def-1 and def-2 on DV case 1, both FO; FODA only on def-2's offence → 1 DR-DV-018 warning for def-1 only
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac5b",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    },
+    {
+      "defendantId": "def-2",
+      "firstName": "Sam",
+      "lastName": "Jones"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-2",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-2",
+      "offenceId": "off-2"
+    },
+    {
+      "resultLineId": "rl-off-2-FODA",
+      "shortCode": "FODA",
+      "category": "A",
+      "label": "FODA",
+      "defendantId": "def-2",
+      "offenceId": "off-2"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC5b: 1 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 1, "expected 1 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[\"def-1\"]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC5c — FO plus padded " foda " (trimmed, case-insensitive) → no DR-DV-018
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac5c",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-1-foda",
+      "shortCode": " foda ",
+      "category": "A",
+      "label": " foda ",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC5c: 0 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 0, "expected 0 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC6a — no case markers → no DR-DV-018
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac6a",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": null
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC6a: 0 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 0, "expected 0 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC6b — other case marker only (VW) → no DR-DV-018
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac6b",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "VW"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC6b: 0 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 0, "expected 0 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC6c — DV marker as padded lower-case code " dv " → 1 DR-DV-018 warning for def-1
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac6c",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        " dv "
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC6c: 1 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 1, "expected 1 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[\"def-1\"]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC6d — marker given as display label "Domestic Violence" (not the code) → no DR-DV-018
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac6d",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "Domestic Violence"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC6d: 0 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 0, "expected 0 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC6e — no case in the hearing has the DV marker: def-1 on case 1 (no markers), def-2 on case 2 (VW), both FO → no DR-DV-018
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac6e",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    },
+    {
+      "defendantId": "def-2",
+      "firstName": "Sam",
+      "lastName": "Jones"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-2",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN2222222",
+      "isConvicted": true,
+      "caseMarkers": [
+        "VW"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-2",
+      "offenceId": "off-2"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC6e: 0 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 0, "expected 0 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC6f — DV alongside another marker ["VW", "DV"], FO → 1 DR-DV-018 warning for def-1
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac6f",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "VW",
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC6f: 1 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 1, "expected 1 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[\"def-1\"]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# US3 — Evaluated per defendant and per case (AC7)
+# ─────────────────────────────────────────────────────────────────────────────
+
+### AC7a — def-1a (case 1, FO) warns; def-1b (same person, case 2, FO + FODA) no; def-2 (case 1, RI interim) no → 1 warning for def-1a
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac7a",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1a",
+      "firstName": "Alex",
+      "lastName": "Smith",
+      "masterDefendantId": "master-1"
+    },
+    {
+      "defendantId": "def-1b",
+      "firstName": "Alex",
+      "lastName": "Smith",
+      "masterDefendantId": "master-1"
+    },
+    {
+      "defendantId": "def-2",
+      "firstName": "Sam",
+      "lastName": "Jones"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1a",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1b",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN2222222",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-3",
+      "defendantId": "def-2",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1a",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1b",
+      "offenceId": "off-2"
+    },
+    {
+      "resultLineId": "rl-off-2-FODA",
+      "shortCode": "FODA",
+      "category": "A",
+      "label": "FODA",
+      "defendantId": "def-1b",
+      "offenceId": "off-2"
+    },
+    {
+      "resultLineId": "rl-off-3-RI",
+      "shortCode": "RI",
+      "category": "I",
+      "label": "RI",
+      "defendantId": "def-2",
+      "offenceId": "off-3"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC7a: 1 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 1, "expected 1 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[\"def-1a\"]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC7b — same person on DV case 1 (def-1a) and unmarked case 3 (def-1c), both FO → 1 warning for def-1a only
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac7b",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1a",
+      "firstName": "Alex",
+      "lastName": "Smith",
+      "masterDefendantId": "master-1"
+    },
+    {
+      "defendantId": "def-1c",
+      "firstName": "Alex",
+      "lastName": "Smith",
+      "masterDefendantId": "master-1"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1a",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1c",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN3333333",
+      "isConvicted": true,
+      "caseMarkers": null
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1a",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1c",
+      "offenceId": "off-2"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC7b: 1 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 1, "expected 1 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[\"def-1a\"]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC7c — same person on two DV cases (def-1a case 1, def-1b case 2), both FO, no FODA → 2 warnings, one per case (def-1a, def-1b)
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac7c",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1a",
+      "firstName": "Alex",
+      "lastName": "Smith",
+      "masterDefendantId": "master-1"
+    },
+    {
+      "defendantId": "def-1b",
+      "firstName": "Alex",
+      "lastName": "Smith",
+      "masterDefendantId": "master-1"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1a",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1b",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN2222222",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1a",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1b",
+      "offenceId": "off-2"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC7c: 2 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 2, "expected 2 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[\"def-1a\",\"def-1b\"]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC7d — def-1: off-1 FO on " 32dn1111111 " + off-3 RI on "32DN1111111" (same case, different URN formatting) → merged, AC3 holds def-1 back; def-2 FO → 1 warning for def-2 only (def-1 would also warn without URN normalisation)
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac7d",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    },
+    {
+      "defendantId": "def-2",
+      "firstName": "Sam",
+      "lastName": "Jones"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": " 32dn1111111 ",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-2",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-3",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 3,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-3-RI",
+      "shortCode": "RI",
+      "category": "I",
+      "label": "RI",
+      "defendantId": "def-1",
+      "offenceId": "off-3"
+    },
+    {
+      "resultLineId": "rl-off-2-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-2",
+      "offenceId": "off-2"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC7d: 1 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 1, "expected 1 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[\"def-2\"]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC7e — same defendantId def-1 on DV case 1 (FO) and DV case 2 (FO + FODA) → 1 DR-DV-018 warning (case 1 only)
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac7e",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN2222222",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-2"
+    },
+    {
+      "resultLineId": "rl-off-2-FODA",
+      "shortCode": "FODA",
+      "category": "A",
+      "label": "FODA",
+      "defendantId": "def-1",
+      "offenceId": "off-2"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC7e: 1 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 1, "expected 1 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[\"def-1\"]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC7f — same defendantId def-1 on DV case 1 (FO) and DV case 2 (FO), no FODA → 2 DR-DV-018 warnings, both def-1 (one per case)
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac7f",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN2222222",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-2"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC7f: 2 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 2, "expected 2 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[\"def-1\",\"def-1\"]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC7g — def-1 (FO) and def-2 (IMP) on the same DV case 1, no FODA → 2 DR-DV-018 warnings (def-1, def-2)
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac7g",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    },
+    {
+      "defendantId": "def-2",
+      "firstName": "Sam",
+      "lastName": "Jones"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-2",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-IMP",
+      "shortCode": "IMP",
+      "category": "F",
+      "label": "IMP",
+      "defendantId": "def-2",
+      "offenceId": "off-2"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC7g: 2 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 2, "expected 2 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[\"def-1\",\"def-2\"]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+    });
+%}
+
+
+### AC7h — same DV case: def-1's only result WDRN (excluded), def-2 FO → AC4 applies per defendant → 1 warning for def-2 only
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac7h",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    },
+    {
+      "defendantId": "def-2",
+      "firstName": "Sam",
+      "lastName": "Jones"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-2",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-WDRN",
+      "shortCode": "WDRN",
+      "category": "F",
+      "label": "WDRN",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-off-2-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-2",
+      "offenceId": "off-2"
+    }
+  ]
+}
+
+> {%
+    const dv = response.body.warnings.filter((w) => w.ruleId === "DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC7h: 1 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 1, "expected 1 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[\"def-2\"]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+        client.assert(response.body.isValid === true, "never blocks sharing");
+    });
+%}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# US4 — Shown alongside other warnings (AC9)
+# ─────────────────────────────────────────────────────────────────────────────
+
+### AC9 — AC1 with isConvicted=false → DR-DV-018 (DEFENDANT, def-1) AND DR-CONV-006 (OFFENCE, off-1), both returned
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac9",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": false,
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC9: 1 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 1, "expected 1 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[\"def-1\"]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+        client.assert(response.body.isValid === true, "isValid");
+        client.assert(byRule("DR-CONV-006").length === 1, "DR-CONV-006 also returned");
+        client.assert(byRule("DR-CONV-006")[0].validationLevel === "OFFENCE", "CONV level");
+    });
+%}
+
+
+### AC9b — CROWN, bailStatus B, FO, no URGENT → DR-DV-018 (DEFENDANT, def-1) AND DR-URG-008 (DEFENDANT, def-1), both returned
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac9b",
+  "hearingDay": "2026-11-24",
+  "courtType": "CROWN",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ],
+      "bailStatus": "B"
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC9b: 1 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 1, "expected 1 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[\"def-1\"]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+        client.assert(response.body.isValid === true, "isValid");
+        client.assert(byRule("DR-URG-008").length === 1, "DR-URG-008 also returned");
+        client.assert(byRule("DR-URG-008")[0].validationLevel === "DEFENDANT", "URG level");
+    });
+%}
+
+
+### AC9c — CROWN, bailStatus B, isConvicted=false, FO → DR-DV-018 (DEFENDANT) + DR-URG-008 (DEFENDANT) + DR-CONV-006 (OFFENCE), 3 separate warnings
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac9c",
+  "hearingDay": "2026-11-24",
+  "courtType": "CROWN",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": false,
+      "bailStatus": "B",
+      "caseMarkers": [
+        "DV"
+      ]
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    }
+  ]
+}
+
+> {%
+    const byRule = (id) => response.body.warnings.filter((w) => w.ruleId === id);
+    const dv = byRule("DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC9c: 1 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 1, "expected 1 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[\"def-1\"]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+        client.assert(response.body.isValid === true, "isValid");
+        client.assert(response.body.warnings.length === 3, "three separate warnings");
+        client.assert(byRule("DR-URG-008").length === 1, "DR-URG-008 also returned");
+        client.assert(byRule("DR-CONV-006").length === 1, "DR-CONV-006 also returned");
+        client.assert(dv[0].validationLevel === "DEFENDANT", "DV level");
+    });
+%}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# US5 — Linked court application offences are ignored (AC10)
+# ─────────────────────────────────────────────────────────────────────────────
+
+### AC10a — DV case offence off-1 sentenced IMP; linked application offence app-1 (same URN/defendant, caseMarkers [] as sent by the hearing backend) adjourned RI → 1 warning for def-1
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac10a",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "app-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": []
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-IMP",
+      "shortCode": "IMP",
+      "category": "F",
+      "label": "IMP",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-app-1-RI",
+      "shortCode": "RI",
+      "category": "I",
+      "label": "RI",
+      "defendantId": "def-1",
+      "offenceId": "app-1"
+    }
+  ]
+}
+
+> {%
+    const dv = response.body.warnings.filter((w) => w.ruleId === "DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC10a: 1 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 1, "expected 1 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[\"def-1\"]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.isValid === true, "never blocks sharing");
+    });
+%}
+
+
+### AC10b — linked application offence app-1 heard on its own (no caseMarkers, case not in hearing), IMP → no warning
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac10b",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "app-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-app-1-IMP",
+      "shortCode": "IMP",
+      "category": "F",
+      "label": "IMP",
+      "defendantId": "def-1",
+      "offenceId": "app-1"
+    }
+  ]
+}
+
+> {%
+    const dv = response.body.warnings.filter((w) => w.ruleId === "DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC10b: 0 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 0, "expected 0 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.isValid === true, "never blocks sharing");
+    });
+%}
+
+
+### AC10c — two defendants on one DV case, each with a linked application offence: def-1 FO + app-1 RI (adjourned, caseMarkers []), def-2 IMP + app-2 FODA (no caseMarkers) → neither application holds back or suppresses → 2 warnings (def-1, def-2)
+POST {{validateUrl}}
+Content-Type: application/json
+CJSCPPUID: {{userId}}
+
+{
+  "hearingId": "h-cra383-ac10c",
+  "hearingDay": "2026-11-24",
+  "courtType": "MAGISTRATES",
+  "defendants": [
+    {
+      "defendantId": "def-1",
+      "firstName": "Alex",
+      "lastName": "Smith"
+    },
+    {
+      "defendantId": "def-2",
+      "firstName": "Sam",
+      "lastName": "Jones"
+    }
+  ],
+  "offences": [
+    {
+      "offenceId": "off-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 1,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "off-2",
+      "defendantId": "def-2",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 2,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": [
+        "DV"
+      ]
+    },
+    {
+      "offenceId": "app-1",
+      "defendantId": "def-1",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 3,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true,
+      "caseMarkers": []
+    },
+    {
+      "offenceId": "app-2",
+      "defendantId": "def-2",
+      "offenceCode": "TH68001",
+      "offenceTitle": "Theft from the person",
+      "orderIndex": 4,
+      "caseUrn": "32DN1111111",
+      "isConvicted": true
+    }
+  ],
+  "resultLines": [
+    {
+      "resultLineId": "rl-off-1-FO",
+      "shortCode": "FO",
+      "category": "F",
+      "label": "FO",
+      "defendantId": "def-1",
+      "offenceId": "off-1"
+    },
+    {
+      "resultLineId": "rl-app-1-RI",
+      "shortCode": "RI",
+      "category": "I",
+      "label": "RI",
+      "defendantId": "def-1",
+      "offenceId": "app-1"
+    },
+    {
+      "resultLineId": "rl-off-2-IMP",
+      "shortCode": "IMP",
+      "category": "F",
+      "label": "IMP",
+      "defendantId": "def-2",
+      "offenceId": "off-2"
+    },
+    {
+      "resultLineId": "rl-app-2-FODA",
+      "shortCode": "FODA",
+      "category": "A",
+      "label": "FODA",
+      "defendantId": "def-2",
+      "offenceId": "app-2"
+    }
+  ]
+}
+
+> {%
+    const dv = response.body.warnings.filter((w) => w.ruleId === "DR-DV-018");
+    const ids = dv.flatMap((w) => w.affectedDefendants.map((d) => d.defendantId)).sort();
+    client.test("AC10c: 2 DR-DV-018 warning(s)", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(dv.length === 2, "expected 2 DR-DV-018 warning(s), got " + dv.length);
+        client.assert(JSON.stringify(ids) === "[\"def-1\",\"def-2\"]", "defendantIds " + JSON.stringify(ids));
+        client.assert(response.body.errors.validationIssues.filter((i) => i.ruleId === "DR-DV-018").length === 0, "never an error");
+        client.assert(response.body.isValid === true, "never blocks sharing");
+    });
+%}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Rule metadata
+# ─────────────────────────────────────────────────────────────────────────────
+
+### DR-DV-018 detail → severity=WARNING, priority=19000, enabled=true
+GET {{baseUrl}}/api/validation/rules/DR-DV-018
+CJSCPPUID: {{userId}}
+
+> {%
+    client.test("DR-DV-018 detail: enabled WARNING, priority 19000", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(response.body.ruleId === "DR-DV-018", "ruleId");
+        client.assert(response.body.severity === "WARNING", "severity");
+        client.assert(response.body.priority === 19000, "priority");
+        client.assert(response.body.enabled === true, "enabled");
+    });
+%}

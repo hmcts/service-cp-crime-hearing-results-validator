@@ -1,6 +1,8 @@
 package uk.gov.hmcts.cp.services.rules.cel;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -280,6 +282,26 @@ class EndorsableOffencePreprocessorTest {
             assertThat(ctx.qualifyingCount())
                     .as("mixed-case excluded code %s should suppress", mixedCase)
                     .isEqualTo(0L);
+        }
+
+        // Shared PreprocessorHelper trims result-line short codes (CRA-383)
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {" WDRN", "WDRN ", " wdrn "})
+        void preprocess_paddedExcludedCode_should_suppress_like_unpadded(final String padded) {
+            // Endorsable offence: it would qualify if the padded code were not recognised as excluded.
+            lenient().when(referencedataOffenceClient.getEndorsableFlag("RT88010")).thenReturn(Optional.of(true));
+            final DraftValidationRequest request = buildRequest(
+                    List.of(resultLine("rl1", padded, "d1", "off1")
+                            .category(ResultLineDto.CategoryEnum.F)),
+                    List.of(offenceWithCode("off1", 1, "Speeding", "RT88010")));
+
+            final EndorsableOffenceContext ctx = preprocess(request).get("off1");
+
+            assertThat(ctx.qualifyingCount())
+                    .as("padded excluded code '%s' should suppress", padded)
+                    .isEqualTo(0L);
+            // Suppressed before the lookup: the lenient stub above only matters if the code is not excluded.
+            verify(referencedataOffenceClient, never()).getEndorsableFlag(any());
         }
 
         @Test
