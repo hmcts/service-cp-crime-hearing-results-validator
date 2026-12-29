@@ -17,11 +17,10 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.client.RestTemplate;
 
 /**
  * Live HTTP coverage for DR-DV-018 (Domestic Violence case marker without FODA warning, CRA-383)
- * against a running service instance. Covers AC1–AC9; AC2/AC4 are parametrised over every Jira excluded code.
+ * against a running service instance. Covers AC1–AC10; AC2/AC4 are parametrised over every Jira excluded code.
  *
  * <p>DR-DV-018 is enabled by its Flyway seed migration ({@code V1.020}) and this class never toggles
  * rule state — the PATCH round-trip lives only in {@link ValidationRulesApiHttpLiveTest}.
@@ -77,7 +76,7 @@ class DomesticViolenceFodaApiHttpLiveTest {
                     + "'Finding of Domestic Abuse (FODA)' should be added to the results.";
 
     private final String baseUrl = System.getProperty("app.baseUrl", "http://localhost:8082");
-    private final RestTemplate http = new RestTemplate();
+    private final LiveHttpClient http = new LiveHttpClient();
     private final ObjectMapper mapper = new ObjectMapper();
 
     /** AC1: single substantive final result on a DV case without FODA → one DEFENDANT warning. */

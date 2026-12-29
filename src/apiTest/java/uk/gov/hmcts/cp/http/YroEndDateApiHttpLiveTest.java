@@ -13,7 +13,6 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.client.RestTemplate;
 
 /**
  * Live HTTP coverage for DR-YRO-004 (Youth Rehabilitation Order end-date validation) against a
@@ -60,7 +59,7 @@ class YroEndDateApiHttpLiveTest {
                     + "Youth Rehabilitation Requirement: Further curfew requirement made";
 
     private final String baseUrl = System.getProperty("app.baseUrl", "http://localhost:8082");
-    private final RestTemplate http = new RestTemplate();
+    private final LiveHttpClient http = new LiveHttpClient();
     private final ObjectMapper mapper = new ObjectMapper();
 
     /**

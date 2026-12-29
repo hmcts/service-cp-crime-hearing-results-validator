@@ -28,6 +28,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   suppressing FODA code are YAML-configurable. Requires `api-cp-crime-hearing-results-validator`
   with the new optional `OffenceDto.caseMarkers` field; seeded by `V1.020__insert_dr_dv_018.sql`
   (CRA-383).
+- **DR-BAIL-016** — Pre-release bail condition entered for defendant in custody, care, or youth
+  detention: raises a WARNING when an offence whose `bailStatus` is `C`, `L` or `S` has a
+  conditional bail result (`RC`, `RCBV`, `BAILREVC`, `REMCB`, `REMCBY`, `RCCCB`) together with a
+  bail condition typically used pre-release (`PASS1`–`PASS8`, `PORSC`, `PORS`, or `PORO1` whose
+  text mentions passport / surety / security, in English or Welsh) on the same offence. Message
+  steers the user to the "with bail direction" result: `RIB` for an adult, `RILAB` for a youth,
+  either for an unknown age, `CCIIB` when `CCIC` is present and `CCSIB` when `CCSC` is present.
+  Advisory only, priority 17000, evaluated in memory; offences with no `bailStatus` are skipped
+  (fail-open). New `PreReleaseBailCustodyPreprocessor` (qualifier `pre-release-bail-custody`),
+  seeded enabled by `V1.018__insert_dr_bail_016.sql` (CRA-362).
 - **DR-BAIL-015** — Pre-release bail conditions on a conditional bail result: raises an ERROR when
   a conditional bail parent result (`RC`, `RCBV`, `BAILREVC`, `REMCB`, `REMCBY`, `RCCCB`, `CCIC`,
   `CCSC`) has one or more pre-release bail condition child results (`PREBC`, `PRBCO`, `PRBCP1`–`PRBCP8`,
@@ -69,7 +79,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
-- `README.md`: Current Rules now states the shipped rule / registered preprocessor count (17 / 17) and
+- `README.md`: Current Rules now states the shipped rule / registered preprocessor count (18 / 18) and
   the stale "Fourteen preprocessors" note is corrected; `CLAUDE.md` and `.claude/rules/design_rules.md`
   list `DomesticViolenceFodaPreprocessor` (CRA-383).
 - `PreprocessorHelper.upperOrNull` (and so `hasUpperCode` / `anyShortCodeIn`) now strips result-line

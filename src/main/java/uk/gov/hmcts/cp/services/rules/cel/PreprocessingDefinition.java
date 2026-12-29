@@ -65,6 +65,11 @@ public record PreprocessingDefinition(
         // PreReleaseBailConditionPreprocessor: pre-release bail condition child short codes
         List<String> preReleaseBailConditionShortCodes,
 
+        // PreReleaseBailCustodyPreprocessor: remand bail change detection
+        List<String> conditionalBailResultCodes,
+        List<String> crownCourtBailCodes,
+        List<String> triggerBailConditionCodes,
+
         // Domestic-violence-FODA-specific fields (used by DomesticViolenceFodaPreprocessor):
         // case marker type codes that make a case DV-marked, and result short codes (FODA)
         // whose presence suppresses the warning

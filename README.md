@@ -26,7 +26,7 @@ Rule files are located in `src/main/resources/rules/`.
 
 ### Current Rules
 
-17 rules are shipped, each backed by its own registered preprocessor (17 `ValidationPreprocessor` beans).
+18 rules are shipped, each backed by its own registered preprocessor (18 `ValidationPreprocessor` beans).
 
 | Rule ID | Description |
 |---------|-------------|
@@ -46,6 +46,7 @@ Rule files are located in `src/main/resources/rules/`.
 | DR-DISQ-013 | Drug driving offence with course-reduction disqualification (DDRCO / DDRCOT) block |
 | DR-END-014 | Endorsement or disqualification result on non-endorsable offence |
 | DR-BAIL-015 | Pre-release bail conditions on a conditional bail result |
+| DR-BAIL-016 | Pre-release bail condition entered for defendant in custody, care, or youth detention |
 | DR-DV-018 | Domestic Violence case marker without FODA (Finding of Domestic Abuse) warning |
 
 ### Adding a New Rule
@@ -59,7 +60,7 @@ Rule files are located in `src/main/resources/rules/`.
 > **Preprocessor dispatch is data-driven.** `ValidationPreprocessor` beans register themselves
 > under a `type()` qualifier; `PreprocessorRegistry` builds a qualifier → bean map at startup
 > (failing fast on a duplicate qualifier) and `CelValidationRule` resolves each rule's preprocessor
-> via `PreprocessorRegistry.require(preprocessing.type)`. Seventeen preprocessors are registered today
+> via `PreprocessorRegistry.require(preprocessing.type)`. Eighteen preprocessors are registered today
 > (one per rule above); adding a new one is a case of implementing `ValidationPreprocessor` with a
 > new qualifier and pointing a rule's YAML `preprocessing.type` at it — no dispatch code to touch.
 
